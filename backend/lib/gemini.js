@@ -14,8 +14,8 @@ const isMissingOrPlaceholder = !process.env.GEMINI_API_KEY ||
 const useMock = isTestKey || isMissingOrPlaceholder;
 
 let ai;
-// Valid model names: gemini-1.5-flash, gemini-1.5-pro, gemini-2.0-flash-exp, gemini-2.0-pro-exp
-const MODEL = process.env.GEMINI_MODEL || 'gemini-1.5-flash';
+// Valid model names: gemini-1.5-flash-002, gemini-1.5-pro-002, gemini-2.0-flash-001, gemini-2.0-pro-001
+const MODEL = process.env.GEMINI_MODEL || 'gemini-1.5-flash-002';
 if (!useMock) {
   try {
     ai = new GoogleGenAI({ apiKey: process.env.GEMINI_API_KEY });
