@@ -15,8 +15,7 @@ export function AuthProvider({ children }) {
     try {
       const data = await apiRefreshToken();
       setAccessToken(data.accessToken);
-      setStoredUser(data.user);
-      setUser(data.user);
+      // Refresh response doesn't include user data — keep existing user state.
       return true;
     } catch {
       return false;

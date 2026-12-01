@@ -57,10 +57,11 @@ export async function askGemini({ system, prompt, schema }) {
     return res.text;
   } catch (err) {
     console.error('[gemini] Error:', err.message, err.status ?? err.code);
-    // In production, never silently substitute mock data for a real API failure —
-    // surface the error so the caller can decide how to respond.
+    // Never throw — return null so the caller can degrade gracefully with a
+    // friendly message instead of surfacing a 502 to the user.
     if (env.isProd) {
-      throw err;
+      console.log('[gemini] Returning null for graceful degradation (prod)');
+      return null;
     }
     console.log('[gemini] Falling back to mock response due to error (dev only)');
     return getMockResponse({ system, prompt, schema });
