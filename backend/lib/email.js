@@ -9,6 +9,7 @@
 //   FRONTEND_URL    (used for password-reset links)
 
 import { Resend } from 'resend';
+import { serviceUnavailable } from './AppError.js';
 
 let resendClient = null;
 
@@ -42,7 +43,7 @@ export async function sendEmail({ to, subject, html, text }) {
       console.log(`[Email] Would send to ${to}:`, { subject });
       return true;
     }
-    throw new Error('Resend not configured');
+    throw serviceUnavailable('Email service not configured.');
   }
 
   try {
@@ -62,10 +63,7 @@ export async function sendEmail({ to, subject, html, text }) {
     return true;
   } catch (err) {
     console.error('[Email] Send failed:', err.message);
-    if (process.env.NODE_ENV === 'production') {
-      throw err;
-    }
-    return false;
+    throw serviceUnavailable('Failed to send email.');
   }
 }
 
