@@ -264,10 +264,10 @@ router.post('/forgot-password', rateLimiters.passwordReset, asyncHandler(async (
   const code = String(Math.floor(100000 + Math.random() * 900000));
   const codeHash = crypto.createHash('sha256').update(code).digest('hex');
 
-  // Store hashed code with 1-hour expiry (pending admin approval)
+  // Store hashed code with 1-hour expiry (auto-approved, no admin review needed)
   const inserted = await pool.query(
     `INSERT INTO password_reset_requests (user_id, email, new_password_hash, status, admin_note, reviewed_by, reviewed_at, created_at)
-     VALUES ($1, $2, $3, 'pending', 'Auto-generated via forgot-password flow', NULL, NULL, NOW())
+     VALUES ($1, $2, $3, 'approved', 'Auto-generated via forgot-password flow', NULL, NULL, NOW())
      RETURNING id`,
     [userId, email, codeHash]
   );
