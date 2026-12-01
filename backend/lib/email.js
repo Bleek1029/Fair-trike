@@ -1,51 +1,34 @@
-// ── Email Service (Nodemailer + Brevo SMTP) ─────────────────────────────────
+// ── Email Service (Resend) ────────────────────────────────────────────────────
 //
-// Sends emails using Nodemailer over SMTP via Brevo (formerly Sendinblue).
-// Get your SMTP credentials from: https://app.brevo.com (SMTP & API settings)
+// Sends emails using the Resend HTTP API (no SMTP required).
+// Get your API key from: https://resend.com/api-keys
 //
 // Required env vars:
-//   SMTP_HOST   (default: smtp-relay.brevo.com)
-//   SMTP_PORT   (default: 587)
-//   SMTP_USER   (your Brevo account email address)
-//   SMTP_PASS   (your Brevo SMTP key — starts with xsmtpsib-)
-//   SMTP_FROM   (default: "Fairtrike" <your verified sender>)
+//   RESEND_API_KEY  (your Resend API key, starts with re_)
+//   RESEND_FROM     (default: "Fairtrike" <onboarding@resend.dev>)
+//   FRONTEND_URL    (used for password-reset links)
 
-import nodemailer from 'nodemailer';
+import { Resend } from 'resend';
 
-let transporter = null;
+let resendClient = null;
 
 /**
- * Initializes the SMTP transporter. Call once at startup.
+ * Initializes the Resend client. Call once at startup.
  */
 export async function initEmail() {
-  const host = process.env.SMTP_HOST || 'smtp-relay.brevo.com';
-  const port = Number(process.env.SMTP_PORT) || 587;
-  const user = process.env.SMTP_USER;
-  const pass = process.env.SMTP_PASS;
+  const apiKey = process.env.RESEND_API_KEY;
 
-  if (!user || !pass) {
-    console.warn('[Email] SMTP_USER/SMTP_PASS not set - emails will not be sent');
+  if (!apiKey) {
+    console.warn('[Email] RESEND_API_KEY not set - emails will not be sent');
     return;
   }
 
-  transporter = nodemailer.createTransport({
-    host,
-    port,
-    secure: port === 465, // true for 465, false for 587 (STARTTLS)
-    auth: { user, pass },
-  });
-
-  try {
-    await transporter.verify();
-    console.log('[Email] SMTP transporter configured and verified');
-  } catch (err) {
-    console.error('[Email] SMTP verification failed:', err.message);
-    transporter = null;
-  }
+  resendClient = new Resend(apiKey);
+  console.log('[Email] Resend client configured');
 }
 
 /**
- * Sends an email via SMTP.
+ * Sends an email via the Resend API.
  * @param {Object} options
  * @param {string} options.to - Recipient email
  * @param {string} options.subject - Email subject
@@ -54,24 +37,28 @@ export async function initEmail() {
  * @returns {Promise<boolean>} Success status
  */
 export async function sendEmail({ to, subject, html, text }) {
-  if (!transporter) {
+  if (!resendClient) {
     if (process.env.NODE_ENV !== 'production') {
       console.log(`[Email] Would send to ${to}:`, { subject });
       return true;
     }
-    throw new Error('SMTP not configured');
+    throw new Error('Resend not configured');
   }
 
   try {
-    const info = await transporter.sendMail({
-      from: process.env.SMTP_FROM || `Fairtrike <${process.env.SMTP_USER}>`,
-      to,
+    const { data, error } = await resendClient.emails.send({
+      from: process.env.RESEND_FROM || 'Fairtrike <onboarding@resend.dev>',
+      to: [to],
       subject,
       html,
       text: text || html?.replace(/<[^>]*>/g, ''),
     });
 
-    console.log('[Email] Sent:', info.messageId);
+    if (error) {
+      throw new Error(error.message);
+    }
+
+    console.log('[Email] Sent:', data?.id);
     return true;
   } catch (err) {
     console.error('[Email] Send failed:', err.message);
@@ -248,7 +235,7 @@ Forgot your password? You can reset it from the login screen.
 }
 
 /**
- * Sends a test email to verify SMTP configuration.
+ * Sends a test email to verify Resend configuration.
  * @param {string} to - Test recipient
  * @returns {Promise<boolean>}
  */
