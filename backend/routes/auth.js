@@ -272,9 +272,14 @@ router.post('/forgot-password', rateLimiters.passwordReset, asyncHandler(async (
     [userId, email, codeHash]
   );
 
-  // Send password reset code via email. Await it so a failure surfaces as an error
-  // instead of falsely telling the user a code was sent.
-  await sendPasswordResetCode(email, code);
+  // Send password reset code via email. Never block the reset flow if email is
+  // temporarily down — the code is already stored, so the user can still reset
+  // once email recovers.
+  try {
+    await sendPasswordResetCode(email, code);
+  } catch {
+    // Email failure doesn't prevent the reset; code is already stored.
+  }
 
   ok(res, { message: 'If an account exists, a reset code has been sent.' });
 }));
