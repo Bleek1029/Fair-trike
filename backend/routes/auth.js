@@ -3,7 +3,7 @@ import bcrypt from 'bcryptjs';
 import { pool } from '../db.js';
 import { signAccessToken, createRefreshToken, rotateRefreshToken, revokeAllRefreshTokens, requireAuth, publicUser, publicDriver } from '../middleware/auth.js';
 import { asyncHandler } from '../lib/asyncHandler.js';
-import { badRequest, notFound, conflict, unauthorized, forbidden } from '../lib/AppError.js';
+import { AppError, badRequest, notFound, conflict, unauthorized, forbidden, serviceUnavailable } from '../lib/AppError.js';
 import { ok, created } from '../lib/http.js';
 import { rateLimiters } from '../lib/rateLimiter.js';
 import { normalizeEmail, trim, assertEmail, assertPassword, requireFields } from '../lib/validation.js';
@@ -296,40 +296,45 @@ router.post('/reset-password', asyncHandler(async (req, res) => {
   }
   assertPassword(newPassword);
 
-  const crypto = await import('node:crypto');
-  const codeHash = crypto.createHash('sha256').update(code).digest('hex');
-
-  const result = await pool.query(
-    `SELECT * FROM password_reset_requests
-     WHERE new_password_hash = $1 AND status = 'approved' AND created_at > NOW() - INTERVAL '1 hour'`,
-    [codeHash]
-  );
-  if (result.rows.length === 0) {
-    throw badRequest('Invalid or expired reset code.');
-  }
-  const resetRequest = result.rows[0];
-
-  // Verify the user still exists
-  const userResult = await pool.query('SELECT id FROM users WHERE id = $1', [resetRequest.user_id]);
-  if (userResult.rows.length === 0) {
-    throw notFound('User account no longer exists.');
-  }
-
-  const hash = await bcrypt.hash(newPassword, BCRYPT_ROUNDS);
-  const client = await pool.connect();
   try {
-    await client.query('BEGIN');
-    await client.query('UPDATE users SET password_hash = $1 WHERE id = $2', [hash, resetRequest.user_id]);
-    await client.query('UPDATE password_reset_requests SET status = \'used\', reviewed_at = NOW() WHERE id = $1', [resetRequest.id]);
-    await client.query('COMMIT');
-  } catch (err) {
-    await client.query('ROLLBACK').catch(() => {});
-    throw err;
-  } finally {
-    client.release();
-  }
+    const crypto = await import('node:crypto');
+    const codeHash = crypto.createHash('sha256').update(code).digest('hex');
 
-  ok(res, { message: 'Password has been reset successfully. You can now sign in.' });
+    const result = await pool.query(
+      `SELECT * FROM password_reset_requests
+       WHERE new_password_hash = $1 AND status = 'approved' AND created_at > NOW() - INTERVAL '1 hour'`,
+      [codeHash]
+    );
+    if (result.rows.length === 0) {
+      throw badRequest('Invalid or expired reset code.');
+    }
+    const resetRequest = result.rows[0];
+
+    // Verify the user still exists
+    const userResult = await pool.query('SELECT id FROM users WHERE id = $1', [resetRequest.user_id]);
+    if (userResult.rows.length === 0) {
+      throw notFound('User account no longer exists.');
+    }
+
+    const hash = await bcrypt.hash(newPassword, BCRYPT_ROUNDS);
+    const client = await pool.connect();
+    try {
+      await client.query('BEGIN');
+      await client.query('UPDATE users SET password_hash = $1 WHERE id = $2', [hash, resetRequest.user_id]);
+      await client.query('UPDATE password_reset_requests SET status = \'used\', reviewed_at = NOW() WHERE id = $1', [resetRequest.id]);
+      await client.query('COMMIT');
+    } catch (err) {
+      await client.query('ROLLBACK').catch(() => {});
+      throw serviceUnavailable('Failed to reset password. Please try again.');
+    } finally {
+      client.release();
+    }
+
+    ok(res, { message: 'Password has been reset successfully. You can now sign in.' });
+  } catch (err) {
+    if (err instanceof AppError) throw err;
+    throw serviceUnavailable('Failed to reset password. Please try again.');
+  }
 }));
 
 // ── POST /api/auth/refresh ──────────────────────────────────
