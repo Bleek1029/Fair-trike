@@ -57,13 +57,9 @@ export async function askGemini({ system, prompt, schema }) {
     return res.text;
   } catch (err) {
     console.error('[gemini] Error:', err.message, err.status ?? err.code);
-    // Never throw — return null so the caller can degrade gracefully with a
-    // friendly message instead of surfacing a 502 to the user.
-    if (env.isProd) {
-      console.log('[gemini] Returning null for graceful degradation (prod)');
-      return null;
-    }
-    console.log('[gemini] Falling back to mock response due to error (dev only)');
+    // Degrade gracefully with mock responses that know the Fairtrike system,
+    // so users still get helpful answers even when Google's API is down.
+    console.log('[gemini] Falling back to mock response due to error');
     return getMockResponse({ system, prompt, schema });
   } finally {
     clearTimeout(timer);
