@@ -122,7 +122,7 @@ export const apiAdminDeleteAllDocuments = () => request('POST', '/admin/document
 export const apiLoginAdmin = (payload) => request('POST', '/auth/login-admin', { body: payload });
 
 // ── AI Assistant ───────────────────────────────────────────────
-export const apiAiAssistant = (message) => request('POST', '/ai/assistant', { body: { message } });
+export const apiAiAssistant = (message, conversation = []) => request('POST', '/ai/assistant', { body: { message, conversation } });
 export const apiAiSummary = (type, context) => request('POST', '/ai/summary', { body: { type, context } });
 export const apiAiNotification = (data) => request('POST', '/ai/notification', { body: data });
 export const apiAiParseBooking = (text) => request('POST', '/ai/parse-booking', { body: { text } });

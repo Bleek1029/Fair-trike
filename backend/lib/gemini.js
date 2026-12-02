@@ -25,7 +25,7 @@ if (!useMock) {
 }
 const TIMEOUT = Number(process.env.AI_TIMEOUT_MS) || 15000;
 
-export async function askGemini({ system, prompt, schema }) {
+export async function askGemini({ system, prompt, schema, conversation }) {
   // Use mock responses for test key, missing key, or invalid key
   if (useMock || !ai) {
     if (useMock) {
@@ -33,16 +33,24 @@ export async function askGemini({ system, prompt, schema }) {
     } else {
       console.log('[gemini] Using mock response (AI client not initialized)');
     }
-    return getMockResponse({ system, prompt, schema });
+    return getMockResponse({ system, prompt, schema, conversation });
   }
 
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), TIMEOUT);
   try {
     console.log('[gemini] Calling model:', MODEL);
+    // Build contents from conversation history when provided, so the model
+    // can remember earlier turns and reply like a real conversation.
+    const contents = conversation && conversation.length
+      ? [...conversation.map(m => ({
+          role: m.role === 'assistant' ? 'model' : 'user',
+          parts: [{ text: m.content }],
+        })), { role: 'user', parts: [{ text: prompt }] }]
+      : prompt;
     const res = await ai.models.generateContent({
       model: MODEL,
-      contents: prompt,
+      contents,
       config: {
         systemInstruction: system,
         abortSignal: controller.signal,
@@ -60,37 +68,107 @@ export async function askGemini({ system, prompt, schema }) {
     // Degrade gracefully with mock responses that know the Fairtrike system,
     // so users still get helpful answers even when Google's API is down.
     console.log('[gemini] Falling back to mock response due to error');
-    return getMockResponse({ system, prompt, schema });
+    return getMockResponse({ system, prompt, schema, conversation });
   } finally {
     clearTimeout(timer);
   }
 }
 
-function getMockResponse({ system, prompt, schema }) {
+function getMockAssistantResponse({ prompt, conversation }) {
+  const text = prompt.toLowerCase();
+  const trimmed = prompt.trim();
+  const prevTurn = conversation && conversation.length
+    ? conversation[conversation.length - 1]
+    : null;
+
+  // ── Greeting / opening ──
+  if (/^(hi|hello|hey|good (morning|afternoon|evening))[.!]?$/i.test(trimmed)) {
+    const welcomes = [
+      'Hi! I\'m your Fairtrike assistant. Ask me about fares, booking, or driver requirements.',
+      'Hello! Need help with a ride? I know all about Olongapo trike fares and how to book.',
+      'Welcome! I can help with fares, driver registration, booking, and more. What do you need?',
+    ];
+    return welcomes[Math.floor(Math.random() * welcomes.length)];
+  }
+
+  // ── Fare questions ──
+  if (text.includes('fare') || text.includes('price') || text.includes('cost') ||
+      text.includes('₱') || text.includes('student') || text.includes('pwd') ||
+      text.includes('senior') || text.includes('discount') || text.includes('base fare')) {
+    return 'Fairtrike fare is a flat ₱30.00 flag-down base fare — no per-kilometre charge. PWD, students, and senior citizens get a 20% statutory discount (minimum ₱24.00). The app calculates your fare automatically based on your discount tier when you book.';
+  }
+
+  // ── Driver application / documents ──
+  if (text.includes('driver') && (
+    text.includes('apply') || text.includes('application') || text.includes('become') ||
+    text.includes('sign up') || text.includes('signup') || text.includes('register')
+  )) {
+    return 'To apply as a driver partner:\n\n1. Sign up as a driver with your full name, email, password, license number, TODA association, trike number, vehicle plate, and contact number.\n2. Upload 4 documents in the driver portal: (1) Driver\'s license, (2) OR/CR (vehicle registration), (3) TODA certificate/clearance, (4) Valid government ID.\n3. An admin reviews each document. Once all documents are approved, your driver account is auto-approved and you can log in and go on duty.';
+  }
+
+  if (text.includes('document') || text.includes('documents') || text.includes('upload')) {
+    return 'Drivers must upload 4 documents for review: (1) Driver\'s license, (2) OR/CR (vehicle registration), (3) TODA certificate/clearance, (4) Valid government ID. Upload them in the driver portal — an admin will approve or reject each one.';
+  }
+
+  // ── Booking a ride ──
+  if (text.includes('book') || text.includes('ride') || text.includes('trip') ||
+      text.includes('pickup') || text.includes('dropoff') || text.includes('cancel')) {
+    return 'To book a ride, open the map, set your pickup and dropoff locations, choose your fare tier (Regular, PWD, or Student/Senior), and tap Book. Your request goes to nearby drivers in real time. You can cancel only while the ride is still pending.';
+  }
+
+  // ── Password reset ──
+  if (text.includes('password') || text.includes('reset') || text.includes('forgot')) {
+    return 'To reset your password, go to the login page and tap "Forgot your password?" to request a reset code. An admin must approve the reset request before you can set a new password. You can request this from either the passenger or driver login page.';
+  }
+
+  // ── App features / what can you do ──
+  if (text.includes('feature') || text.includes('app') || text.includes('what can') ||
+      text.includes('help') || text.includes('what do you')) {
+    return 'I can help you with Fairtrike fares, booking, driver registration, documents, account approval, password reset, and app features. What would you like to know?';
+  }
+
+  // ── Roles ──
+  if (text.includes('passenger') || text.includes('driver') || text.includes('admin') || text.includes('role')) {
+    return 'Passengers book rides, view trip history, and manage their profile. Drivers apply to be driver partners, go on duty, accept ride requests, complete trips, and view earnings and documents. Admins approve accounts, review documents, and manage the platform.';
+  }
+
+  // ── Follow-up to a previous answer ──
+  if (prevTurn) {
+    const prev = prevTurn.content.toLowerCase();
+    const isThankYou = /^(thank|thanks|ty|thx)[.!]?$/i.test(trimmed);
+    const isAck = /^(ok|okay|k|got it|gotcha|alright|cool|nice)[.!]?$/i.test(trimmed);
+    const isMore = /^(tell me more|more|else|what else|anything else)[.!]?$/i.test(trimmed);
+
+    if (isThankYou) {
+      return 'You\'re welcome! Is there anything else I can help you with?';
+    }
+    if (isAck) {
+      return 'Got it. Anything else you\'d like to know about Fairtrike?';
+    }
+    if (isMore) {
+      if (prev.includes('fare')) {
+        return 'The fare is a flat ₱30 base with no per-km charge. PWD, students, and seniors get 20% off (min ₱24). Would you like to know how to book a ride or check your discount tier?';
+      }
+      if (prev.includes('driver') && prev.includes('document')) {
+        return 'Once you upload your 4 documents, an admin reviews each one. When all are approved, your driver account is auto-approved and you can log in and go on duty. Want to know what details you need to apply?';
+      }
+      return 'I can also help with booking a ride, password reset, driver documents, or app features. What would you like to explore?';
+    }
+  }
+
+  // ── Short acknowledgments / chit-chat ──
+  if (/^(yes|yeah|yep|sure|no|nope|nah)[.!]?$/i.test(trimmed)) {
+    return 'Alright! Is there anything else I can help you with regarding fares, booking, or driver registration?';
+  }
+
+  // ── Fallback: friendly, steers back to Fairtrike ──
+  return 'I\'m here to help with Fairtrike fares, booking, driver registration, documents, account approval, password reset, and app features. Could you rephrase your question about one of those topics?';
+}
+
+function getMockResponse({ system, prompt, schema, conversation }) {
   // Return mock responses for testing without real API key
   if (system.includes('Fairtrike virtual assistant')) {
-    if (prompt.toLowerCase().includes('fare') || prompt.toLowerCase().includes('student') || prompt.toLowerCase().includes('pwd') || prompt.toLowerCase().includes('discount')) {
-      return 'Fairtrike fare is a flat ₱30.00 flag-down base fare — no per-km charge. PWD, students, and seniors get a 20% statutory discount, paying ₱24.00 minimum. The app calculates your fare automatically based on your discount tier when you book.';
-    }
-    if (prompt.toLowerCase().includes('document') || prompt.toLowerCase().includes('register')) {
-      return 'To register as a driver, you need 4 documents: 1) Driver\'s license, 2) OR/CR (vehicle registration), 3) TODA certification, 4) Valid ID. Upload them in the driver portal for approval.';
-    }
-    if (prompt.toLowerCase().includes('book') || prompt.toLowerCase().includes('cancel')) {
-      return 'To book a ride, open the map, set your pickup and dropoff locations, choose your fare tier (Regular, PWD, or Student/Senior), and tap Book. Your request goes to nearby drivers in real time. You can cancel only while the ride is still pending.';
-    }
-    if (prompt.toLowerCase().includes('password') || prompt.toLowerCase().includes('reset') || prompt.toLowerCase().includes('forgot')) {
-      return 'To reset your password, go to the login page and tap "Forgot your password?" to request a reset code. An admin must approve the reset request before you can set a new password. You can request this from either the passenger or driver login page.';
-    }
-    if (prompt.toLowerCase().includes('feature') || prompt.toLowerCase().includes('app') || prompt.toLowerCase().includes('what can')) {
-      return 'Fairtrike helps you book tricycle rides in Olongapo City with live GPS tracking, fare estimates, trip history, earnings reports, document management, and real-time notifications. Passengers book rides; drivers go on duty and accept trips; admins approve accounts and documents.';
-    }
-    if (prompt.toLowerCase().includes('login') || prompt.toLowerCase().includes('approve') || prompt.toLowerCase().includes('pending')) {
-      return 'New accounts are created as "pending" and require admin approval before you can log in. Drivers must upload 4 documents (License, OR/CR, TODA Certificate, Valid ID) which are reviewed by an admin. Once all documents are approved, your driver account is auto-approved and you can log in.';
-    }
-    if (prompt.toLowerCase().includes('passenger') || prompt.toLowerCase().includes('driver') || prompt.toLowerCase().includes('role')) {
-      return 'Passengers book rides, view trip history, and manage their profile. Drivers apply to be driver partners, go on duty, accept ride requests, complete trips, and view earnings and documents. Admins approve accounts, review documents, and manage the platform.';
-    }
-    return 'I can help you with Fairtrike fares, booking, driver registration, documents, account approval, password reset, and app features. What would you like to know?';
+    return getMockAssistantResponse({ prompt, conversation });
   }
 
   if (system.includes('admin dashboard')) {

@@ -46,7 +46,7 @@ function AiAssistant({ isOpen, onClose }) {
     setError(null);
 
     try {
-      const res = await apiAiAssistant(text);
+      const res = await apiAiAssistant(text, messages);
       setMessages(prev => [...prev, { role: 'assistant', content: res.reply || 'Sorry, I cannot answer that.' }]);
     } catch (err) {
       setError(err.message);
@@ -54,7 +54,7 @@ function AiAssistant({ isOpen, onClose }) {
     } finally {
       setLoading(false);
     }
-  }, [input, loading]);
+  }, [input, loading, messages]);
 
   const handleKeyDown = (e) => {
     if (e.key === 'Enter' && !e.shiftKey) {

@@ -95,6 +95,7 @@ const PARSE_BOOKING_SCHEMA = {
 // ─── POST /api/ai/assistant ──────────────────────────────────────
 router.post('/assistant', asyncHandler(async (req, res) => {
   const message = String(req.body?.message ?? '').trim();
+  const conversation = Array.isArray(req.body?.conversation) ? req.body.conversation : [];
   if (!message || message.length > MAX_INPUT) {
     throw badRequest('Invalid message.');
   }
@@ -110,6 +111,7 @@ Current fare policy (server-side, not from model):
     const reply = await askGemini({
       system: ASSISTANT_PROMPT + fareContext,
       prompt: message,
+      conversation,
     });
     if (!reply) return ok(res, { reply: 'Sorry, I cannot answer that.' });
     ok(res, { reply });
