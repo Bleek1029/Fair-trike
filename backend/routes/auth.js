@@ -288,10 +288,10 @@ router.post('/forgot-password', rateLimiters.passwordReset, asyncHandler(async (
 // Completes password reset using the 6-digit code emailed to the user.
 // Verifies the code hash and updates the user's password.
 router.post('/reset-password', asyncHandler(async (req, res) => {
-  // Coerce code to string so a numeric code from the client (e.g. 123456
-  // instead of "123456) doesn't break crypto.createHash().update(), which
-  // rejects non-string/Buffer input with a TypeError that surfaces as a 502.
-  const code = String(req.body.code ?? '');
+  // Accept the reset code as either `code` (code-based flow from
+  // /api/auth/forgot-password) or `token` (link-based flow from the
+  // frontend ResetPassword page, which reads `token` from URL params).
+  const code = String(req.body.code ?? req.body.token ?? '');
   const newPassword = req.body.new_password || '';
 
   if (!code || !newPassword) {
