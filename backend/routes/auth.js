@@ -320,24 +320,30 @@ router.post('/reset-password', asyncHandler(async (req, res) => {
     }
 
     const hash = await bcrypt.hash(newPassword, BCRYPT_ROUNDS);
-    const client = await pool.connect();
+    let client;
     try {
+      client = await pool.connect();
       await client.query('BEGIN');
       await client.query('UPDATE users SET password_hash = $1 WHERE id = $2', [hash, resetRequest.user_id]);
       await client.query('UPDATE password_reset_requests SET status = \'used\', reviewed_at = NOW() WHERE id = $1', [resetRequest.id]);
       await client.query('COMMIT');
     } catch (err) {
-      await client.query('ROLLBACK').catch(() => {});
-      console.error('[reset-password] Transaction failed:', err);
+      await client?.query('ROLLBACK').catch(() => {});
+      console.error('[reset-password] Transaction failed:', { name: err.name, message: err.message, stack: err.stack });
       throw serviceUnavailable('Failed to reset password. Please try again.');
     } finally {
-      client.release();
+      await client?.release();
     }
 
     ok(res, { message: 'Password has been reset successfully. You can now sign in.' });
   } catch (err) {
     if (err instanceof AppError) throw err;
-    console.error('[reset-password] Unexpected error:', err);
+    console.error('[reset-password] Unexpected error:', {
+      name: err.name,
+      message: err.message,
+      stack: err.stack,
+      codeType: typeof req.body?.code,
+    });
     throw serviceUnavailable('Failed to reset password. Please try again.');
   }
 }));
