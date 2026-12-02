@@ -325,7 +325,10 @@ router.post('/reset-password', asyncHandler(async (req, res) => {
       client = await pool.connect();
       await client.query('BEGIN');
       await client.query('UPDATE users SET password_hash = $1 WHERE id = $2', [hash, resetRequest.user_id]);
-      await client.query('UPDATE password_reset_requests SET status = \'used\', reviewed_at = NOW() WHERE id = $1', [resetRequest.id]);
+      // Consume the one-time reset request (delete instead of status='used' to
+      // avoid the DB check constraint which may not include 'used' in older
+      // deployments).
+      await client.query('DELETE FROM password_reset_requests WHERE id = $1', [resetRequest.id]);
       await client.query('COMMIT');
     } catch (err) {
       await client?.query('ROLLBACK').catch(() => {});
