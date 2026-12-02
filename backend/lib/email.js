@@ -131,9 +131,13 @@ This link expires in 1 hour for security. If you didn't request this, please ign
  * Sends a password reset code via email.
  * @param {string} email - Recipient email
  * @param {string} code - 6-digit reset code
+ * @param {string} [frontendUrl] - Frontend URL for reset link (defaults to env)
  * @returns {Promise<boolean>}
  */
-export async function sendPasswordResetCode(email, code) {
+export async function sendPasswordResetCode(email, code, frontendUrl = null) {
+  const base = frontendUrl || process.env.FRONTEND_URL || 'https://fairtrike.onrender.com';
+  const resetUrl = `${base}/reset-password?token=${code}`;
+
   const subject = 'Fairtrike — Password Reset Code';
   const html = `
     <!DOCTYPE html>
@@ -152,8 +156,11 @@ export async function sendPasswordResetCode(email, code) {
         <div style="text-align: center; margin: 32px 0;">
           <div style="background: #0d5c3a; color: white; padding: 16px 32px; border-radius: 8px; font-size: 32px; font-weight: 600; letter-spacing: 8px; display: inline-block;">${code}</div>
         </div>
-        <p style="font-size: 14px; color: #666; margin-bottom: 16px;">Or enter this code in the app:</p>
-        <p style="font-size: 13px; color: #0d5c3a; word-break: break-all; background: #f1f3f4; padding: 12px; border-radius: 6px;">${code}</p>
+        <p style="font-size: 14px; color: #666; margin-bottom: 16px;">Or click the link below to reset your password:</p>
+        <div style="text-align: center; margin: 24px 0;">
+          <a href="${resetUrl}" style="background: #0d5c3a; color: white; padding: 14px 32px; border-radius: 8px; text-decoration: none; font-weight: 600; font-size: 16px; display: inline-block;">Reset Password</a>
+        </div>
+        <p style="font-size: 13px; color: #0d5c3a; word-break: break-all; background: #f1f3f4; padding: 12px; border-radius: 6px;">${resetUrl}</p>
         <hr style="border: none; border-top: 1px solid #e9ecef; margin: 24px 0;">
         <p style="font-size: 13px; color: #888; margin: 0;">This code expires in <strong>1 hour</strong> for security. If you didn't request this, please ignore this email.</p>
         <p style="font-size: 13px; color: #888; margin-top: 16px;">— The Fairtrike Team</p>
@@ -170,6 +177,10 @@ Hi there,
 You requested a password reset for your Fairtrike account. Use this code to reset your password:
 
 ${code}
+
+Or click this link to reset your password:
+
+${resetUrl}
 
 This code expires in 1 hour for security. If you didn't request this, please ignore this email.
 
