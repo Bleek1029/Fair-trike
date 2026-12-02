@@ -325,6 +325,7 @@ router.post('/reset-password', asyncHandler(async (req, res) => {
       await client.query('COMMIT');
     } catch (err) {
       await client.query('ROLLBACK').catch(() => {});
+      console.error('[reset-password] Transaction failed:', err);
       throw serviceUnavailable('Failed to reset password. Please try again.');
     } finally {
       client.release();
@@ -333,6 +334,7 @@ router.post('/reset-password', asyncHandler(async (req, res) => {
     ok(res, { message: 'Password has been reset successfully. You can now sign in.' });
   } catch (err) {
     if (err instanceof AppError) throw err;
+    console.error('[reset-password] Unexpected error:', err);
     throw serviceUnavailable('Failed to reset password. Please try again.');
   }
 }));
