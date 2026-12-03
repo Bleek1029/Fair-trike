@@ -9,7 +9,10 @@ import { Icon } from '../components/Icon.jsx';
 import { RideOptionCard } from '../components/RideOptionCard.jsx';
 import { FareEstimator } from '../components/FareEstimator.jsx';
 import { useToast } from '../components/Toast.jsx';
-import { FARE, MAP_DEFAULT_CENTER, MAP_DEFAULT_ZOOM, SEARCH_DEBOUNCE_MS, EMERGENCY_TEL } from '../config.js';
+import {
+  FARE, MAP_DEFAULT_CENTER, MAP_DEFAULT_ZOOM, SEARCH_DEBOUNCE_MS, EMERGENCY_TEL,
+  OLONGAPO_BOUNDS, isInOlongapo,
+} from '../config.js';
 import { apiGeoIp } from '../api.js';
 import { haversine } from '../lib/utils.js';
 import { fmtDist, fmtTime, formatPeso } from '../lib/format.js';
@@ -533,6 +536,17 @@ export function MapApp() {
     if (!a || !b) {
       setRouteResult(null);
       setRouteError('Location not recognized. Pick a place from the suggestions, or tap "Use Current Location" for pickup.');
+      return;
+    }
+    // Limit route calculation to Olongapo City only.
+    if (!isInOlongapo(a.lat, a.lng)) {
+      setRouteResult(null);
+      setRouteError(`Pickup is outside Olongapo City service area. Service is limited to Olongapo only.`);
+      return;
+    }
+    if (!isInOlongapo(b.lat, b.lng)) {
+      setRouteResult(null);
+      setRouteError(`Drop-off is outside Olongapo City service area. Service is limited to Olongapo only.`);
       return;
     }
     const routeKey = `${startStr}|${destStr}`;

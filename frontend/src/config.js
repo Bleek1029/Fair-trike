@@ -14,6 +14,22 @@ export const FARE = {
 export const MAP_DEFAULT_CENTER = [14.830, 120.285];
 export const MAP_DEFAULT_ZOOM = 13;
 
+// Olongapo City service boundary — route calculation is limited to this area.
+// Mirrors backend/routes/places.js bounds (with a small buffer for Subic/SBMA).
+export const OLONGAPO_BOUNDS = {
+  minLat: 14.7,
+  maxLat: 14.95,
+  minLng: 120.15,
+  maxLng: 120.45,
+};
+
+export function isInOlongapo(lat, lng) {
+  return (
+    lat >= OLONGAPO_BOUNDS.minLat && lat <= OLONGAPO_BOUNDS.maxLat &&
+    lng >= OLONGAPO_BOUNDS.minLng && lng <= OLONGAPO_BOUNDS.maxLng
+  );
+}
+
 // Search debounce (ms).
 export const SEARCH_DEBOUNCE_MS = 350;
 
