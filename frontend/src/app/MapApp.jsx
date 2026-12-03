@@ -303,11 +303,9 @@ export function MapApp() {
       });
     };
 
-    if (map.isLoaded()) {
-      mapReady();
-    } else {
-      map.once('load', mapReady);
-    }
+    // Don't gate on map.isLoaded() — if tile loading stalls, 'load' may never fire.
+    // MapLibre can add sources/layers immediately; they render when ready.
+    mapReady();
   }
 
   function clearRoute() {
