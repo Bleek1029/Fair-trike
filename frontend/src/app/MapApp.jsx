@@ -195,7 +195,7 @@ export function MapApp() {
         ],
         'fill-opacity': 0.35,
       },
-      filter: zonesVisible ? ['==', ['boolean', true, true]] : ['==', ['boolean', false, false]],
+      filter: zonesVisible ? true : false,
     });
 
     // Zone outline layer.
@@ -208,7 +208,7 @@ export function MapApp() {
         'line-width': 2,
         'line-opacity': 0.8,
       },
-      filter: zonesVisible ? ['==', ['boolean', true, true]] : ['==', ['boolean', false, false]],
+      filter: zonesVisible ? true : false,
     });
 
     zoneLayerRef.current = { source: 'zones', fillLayer: 'zone-fill', lineLayer: 'zone-line' };
@@ -237,9 +237,8 @@ export function MapApp() {
     const map = mapRef.current;
     const z = zoneLayerRef.current;
     if (!map || !z) return;
-    const f = visible ? ['==', ['boolean', true, true]] : ['==', ['boolean', false, false]];
-    map.setFilter(z.fillLayer, f);
-    map.setFilter(z.lineLayer, f);
+    map.setFilter(z.fillLayer, visible ? true : false);
+    map.setFilter(z.lineLayer, visible ? true : false);
     setZonesVisible(visible);
   }
 
