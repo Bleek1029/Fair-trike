@@ -20,18 +20,28 @@ const BASE_FARE = FARE.base;
 
 const NL_PLACEHOLDER = 'e.g., "Rizal Triangle to Gordon College" or "SM Olongapo to Robinson\'s Place"';
 
-// ── Base map style (OpenFreeMap / OpenMapTiles vector tiles) ──
-// Vector tiles render roads, walking paths, buildings, and land use with
-// crisp zooming — ideal for route lines, walking paths, and boarding/alighting
-// pins. OpenFreeMap provides free OpenMapTiles-based styles.
+// ── Base map style (OpenStreetMap raster tiles) ──
+// Reliable raster tile base that works everywhere. OpenFreeMap/OpenMapTiles
+// vector tiles can be swapped back in once the tile endpoint is confirmed
+// accessible from this deployment. Route lines, zone polygons, and pins are
+// added as separate MapLibre layers on top.
 //
-// Source: https://openfreemap.org/ (OpenMapTiles community styles)
-//   • liberty style: https://openfreemap.org/liberty/style.json
-//
-// Route lines and pins are added as separate MapLibre layers on top of this
-// base style so they stay crisp at any zoom level.
-const BASE_STYLE_URL =
-  'https://openfreemap.org/liberty/style.json';
+// Source: https://tile.openstreetmap.org/ (OpenStreetMap contributors)
+// Attribution: © OpenStreetMap contributors
+const BASE_STYLE = {
+  version: 8,
+  sources: {
+    osm: {
+      type: 'raster',
+      tiles: ['https://tile.openstreetmap.org/{z}/{x}/{y}.png'],
+      tileSize: 256,
+      attribution: '© OpenStreetMap contributors',
+    },
+  },
+  layers: [
+    { id: 'osm', type: 'raster', source: 'osm' },
+  ],
+};
 
 // ── Ride options (fare tiers). The tricycle is the only ride ──
 const RIDE_OPTIONS = [
@@ -88,7 +98,7 @@ export function MapApp() {
 
     const map = new maplibregl.Map({
       container: 'mobile-map-container',
-      style: BASE_STYLE_URL,
+      style: BASE_STYLE,
       center: [MAP_DEFAULT_CENTER[1], MAP_DEFAULT_CENTER[0]], // [lng, lat]
       zoom: MAP_DEFAULT_ZOOM,
     });
