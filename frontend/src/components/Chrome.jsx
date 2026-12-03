@@ -1,17 +1,12 @@
-import { useState } from 'react';
+import React from 'react';
 import { Link, useLocation } from 'react-router-dom';
-import { useAuth } from '../auth/AuthContext.jsx';
-import { initialsOf, avatarUrl } from '../lib/utils.js';
-import { SignOutModal } from './SignOutModal.jsx';
 
 const NAV_LINKS = [
-  { label: 'Home', to: '/dashboard' },
-  { label: 'Book a Ride', to: '/app' },
+  { label: 'Home', to: '/' },
   { label: 'Fare Calculator', to: '/app' },
-  { label: 'Driver Info', to: '/driver-info' },
 ];
 
-export function Brand({ to = '/dashboard', compact = false }) {
+export function Brand({ to = '/', compact = false }) {
   return (
     <Link to={to} className="flex items-center gap-space-sm group min-w-0" style={{ textDecoration: 'none' }}>
       <img
@@ -28,15 +23,8 @@ export function Brand({ to = '/dashboard', compact = false }) {
 }
 
 export function Header() {
-  const { user, logout } = useAuth();
   const location = useLocation();
   const isHome = location.pathname === '/';
-  const [signOutOpen, setSignOutOpen] = useState(false);
-
-  const confirmSignOut = () => {
-    setSignOutOpen(false);
-    logout();
-  };
 
   return (
     <header className="w-full bg-surface/90 backdrop-blur-xl shadow-[0_1px_8px_rgba(0,0,0,0.04)] sticky top-0 z-40">
@@ -59,28 +47,7 @@ export function Header() {
             ))}
           </nav>
         </div>
-
-        <div className="flex items-center gap-space-sm shrink-0">
-          <div className="hidden md:flex items-center gap-2 bg-surface-container-low px-3 py-1.5 rounded-xl text-label-sm">
-            <span className="material-symbols-outlined text-secondary text-[16px]">person</span>
-            <span className="text-on-surface font-medium">{user?.fullname ?? user?.email}</span>
-            <span className="w-1.5 h-1.5 rounded-full bg-tertiary animate-pulse" />
-          </div>
-          <button
-            type="button"
-            onClick={() => setSignOutOpen(true)}
-            className="px-3 py-1.5 rounded-xl bg-error-container/10 text-error font-bold hover:bg-error-container/20 transition-colors"
-          >
-            Sign Out
-          </button>
-        </div>
       </div>
-      <SignOutModal
-        open={signOutOpen}
-        onConfirm={confirmSignOut}
-        onClose={() => setSignOutOpen(false)}
-        name={user?.fullname}
-      />
     </header>
   );
 }

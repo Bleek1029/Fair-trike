@@ -3,7 +3,6 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { readFileSync } from 'node:fs';
 import { existsSync } from 'node:fs';
-import { randomBytes } from 'node:crypto';
 import dotenv from 'dotenv';
 
 // Load backend/.env relative to THIS file (not the process cwd) so the servers
@@ -75,17 +74,6 @@ export const env = {
   // Optional: serve the admin SPA shell from the Vite dev server (e.g.
   // http://localhost:5173) instead of frontend/dist — keeps HMR in dev.
   adminSpaOrigin: (process.env.ADMIN_SPA_ORIGIN || '').trim().replace(/\/+$/, ''),
-  jwt: {
-    // Require JWT_SECRET explicitly in production; do not auto-generate (would
-    // invalidate all sessions on every restart). Dev falls back to a dummy secret.
-    secret: process.env.JWT_SECRET
-      ? process.env.JWT_SECRET
-      : process.env.NODE_ENV === 'production'
-        ? (() => { throw new Error('JWT_SECRET is required in production.'); })()
-        : 'dev_secret_change_me_please_use_a_long_random_string',
-    expiresIn: (process.env.JWT_EXPIRES_IN || '15m').trim(),        // Short-lived access token
-    refreshExpiresIn: (process.env.JWT_REFRESH_EXPIRES_IN || '30d').trim(), // Long-lived refresh token
-  },
   db: {
     host: dbFromUrl?.host || process.env.PGHOST || 'localhost',
     port: dbFromUrl?.port || intFromEnv('PGPORT', 5432),
@@ -101,11 +89,6 @@ export const env = {
   },
   orsApiKey: (process.env.ORS_API_KEY || '').trim(),
   geoapifyApiKey: (process.env.GEOAPIFY_API_KEY || '').trim(),
-  // Brute-force protection on credential endpoints (fixed-window limiter).
-  authRateLimit: {
-    windowMs: intFromEnv('AUTH_RATE_WINDOW_MS', 15 * 60 * 1000),
-    max: intFromEnv('AUTH_RATE_MAX', 100),
-  },
   // Single-port mode (e.g., Render): serve admin on same port as app
   // Auto-detect Render: PORT=10000 is Render's default web port
   singlePort: process.env.SINGLE_PORT === 'true' || (process.env.NODE_ENV === 'production' && process.env.PORT === '10000'),

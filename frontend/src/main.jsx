@@ -1,23 +1,20 @@
-import React, { useEffect, Component } from 'react';
+import React, { Component } from 'react';
 import { createRoot } from 'react-dom/client';
 import { BrowserRouter } from 'react-router-dom';
 import { App } from './App.jsx';
-import { AuthProvider } from './auth/AuthContext.jsx';
 import { LoadingProvider } from './loading/LoadingContext.jsx';
 import { ToastProvider } from './components/Toast.jsx';
-import { useVersionCheck, injectAppVersion } from './hooks/useVersionCheck.js';
 import 'leaflet/dist/leaflet.css';
 import './css/design-update.css';
 import './css/mobile-map.css';
 
-// ── Error Boundary: catches render errors so the loading screen doesn't stick ──
 class ErrorBoundary extends Component {
   constructor(props) {
     super(props);
     this.state = { hasError: false, error: null };
   }
   static getDerivedStateFromError(error) {
-    return { hasError: true, error };
+    return { hasError: true, error: null };
   }
   componentDidCatch(error, errorInfo) {
     console.error('[ErrorBoundary] App crashed:', error, errorInfo);
@@ -55,7 +52,6 @@ class ErrorBoundary extends Component {
   }
 }
 
-// ── PWA service worker (app-like install + offline shell) ──
 if ('serviceWorker' in navigator) {
   window.addEventListener('load', () => {
     navigator.serviceWorker.register('/sw.js').catch(() => { /* non-fatal */ });
@@ -73,17 +69,13 @@ function dismissBootSplash() {
 const rootEl = document.getElementById('root');
 const root = createRoot(rootEl);
 
-// Keep the branded splash visible on every refresh so the logo + name animation plays.
 const BOOT_MIN_MS = 5000;
-// Absolute backstop so the splash can never stick forever (e.g. WebView never
-// fires `load` / reports readyState incorrectly).
 const BOOT_BACKSTOP_MS = 7000;
 const bootStart = Date.now();
 function dismissBootWhenReady() {
   const wait = Math.max(0, BOOT_MIN_MS - (Date.now() - bootStart));
   setTimeout(dismissBootSplash, wait);
 }
-// Guaranteed dismissal: never let the boot-splash remain visible indefinitely.
 setTimeout(dismissBootSplash, BOOT_BACKSTOP_MS);
 
 if (document.readyState === 'complete') {
@@ -92,28 +84,16 @@ if (document.readyState === 'complete') {
   window.addEventListener('load', dismissBootWhenReady, { once: true });
 }
 
-// Inject version meta tag for SW version comparison
-injectAppVersion();
-
 root.render(
   <React.StrictMode>
     <ErrorBoundary>
       <BrowserRouter future={{ v7_startTransition: true, v7_relativeSplatPath: true }}>
         <LoadingProvider>
-          <AuthProvider>
-            <ToastProvider>
-              {/* Version check: auto-reload on new deploy */}
-              <VersionChecker />
-              <App />
-            </ToastProvider>
-          </AuthProvider>
+          <ToastProvider>
+            <App />
+          </ToastProvider>
         </LoadingProvider>
       </BrowserRouter>
     </ErrorBoundary>
   </React.StrictMode>
 );
-
-function VersionChecker() {
-  useVersionCheck({ intervalMs: 30000, enabled: true });
-  return null;
-}

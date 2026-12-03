@@ -16,7 +16,7 @@ export function Landing() {
 
   const handleGetStarted = () => {
     setRedirecting(true);
-    navigate('/login', { replace: true });
+    navigate('/app', { replace: true });
   };
 
   if (!showContent) {

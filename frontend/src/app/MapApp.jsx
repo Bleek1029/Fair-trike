@@ -1,31 +1,21 @@
 import React, { useEffect, useMemo, useRef, useState, useCallback } from 'react';
-import { useLocation, useNavigate, useSearchParams } from 'react-router-dom';
+import { useLocation, useSearchParams } from 'react-router-dom';
 import L from 'leaflet';
-import { useAuth } from '../auth/AuthContext.jsx';
 import { fetchRoute, geocodePlaceFreeText, reverseGeocode, searchPlaces, setUserLocation } from '../lib/places.js';
 import { MobileHeader } from '../components/MobileHeader.jsx';
 import { BottomNav } from '../components/BottomNav.jsx';
 import { Icon } from '../components/Icon.jsx';
 import { RideOptionCard } from '../components/RideOptionCard.jsx';
 import { FareEstimator } from '../components/FareEstimator.jsx';
-import { AiAssistant } from '../components/AiAssistant.jsx';
 import { useToast } from '../components/Toast.jsx';
 import { FARE, MAP_DEFAULT_CENTER, MAP_DEFAULT_ZOOM, SEARCH_DEBOUNCE_MS, EMERGENCY_TEL } from '../config.js';
-import { apiCreateRide, apiAiParseBooking, apiAiNotification, apiGeoIp, getAccessToken } from '../api.js';
-import {
-  connectSocket, joinRide, leaveRide, joinUser, onDriverLocation, onRideEvent,
-  onAdminUserStatusChanged,
-} from '../lib/socket.js';
-import { initialsOf, avatarUrl, haversine } from '../lib/utils.js';
+import { apiGeoIp } from '../api.js';
+import { haversine } from '../lib/utils.js';
 import { fmtDist, fmtTime, formatPeso } from '../lib/format.js';
 
 const BASE_FARE = FARE.base;
 
-const NL_PLACEHOLDER = 'e.g., "Rizal Triangle to Gordon College as student" or "SM Olongapo to Robinson\'s Place, PWD"';
-
-export function getInitials(fullname) {
-  return initialsOf(fullname);
-}
+const NL_PLACEHOLDER = 'e.g., "Rizal Triangle to Gordon College" or "SM Olongapo to Robinson\'s Place"';
 
 // ── Ride options (fare tiers). The tricycle is the only ride —
 //    Drive / Walk / Bike travel modes have been removed. ──
@@ -39,30 +29,21 @@ export function MapApp() {
   const navigate = useNavigate();
   const location = useLocation();
   const [searchParams, setSearchParams] = useSearchParams();
-  const { user } = useAuth();
   const { success, info, warning } = useToast();
 
   const mapRef = useRef(null);
   const startMarkerRef = useRef(null);
   const endMarkerRef = useRef(null);
   const routeLineRef = useRef(null);
-  const driverMarkerRef = useRef(null);
-  const driverRouteLineRef = useRef(null);
   const searchTimeoutRef = useRef(null);
-  const socketRef = useRef(null);
-  const urlSyncRef = useRef(false); // Prevent circular updates
-  // Last-resolved coordinates so requestRide can reuse them instead of
-  // re-geocoding the same pickup/dropoff.
+  const urlSyncRef = useRef(false);
   const resolvedCoordsRef = useRef({ start: null, dest: null });
-  // Key of the last route we calculated ("pickup|dropoff") to avoid recalculating
-  // identical routes on every click.
   const lastRouteKeyRef = useRef(null);
 
-  // Deep linking: read from URL query params, fallback to location.state, then defaults
   const urlPickup = searchParams.get('pickup');
   const urlDest = searchParams.get('dropoff');
-  const initialPickup = urlPickup || location.state?.pickup || 'East Bajac-Bajac Public Plaza Terminal';
-  const initialDest = urlDest || location.state?.destination || '';
+  const initialPickup = urlPickup || 'East Bajac-Bajac Public Plaza Terminal';
+  const initialDest = urlDest || '';
 
   const [startStr, setStartStr] = useState(initialPickup);
   const [destStr, setDestStr] = useState(initialDest);
@@ -77,19 +58,7 @@ export function MapApp() {
   const [calculating, setCalculating] = useState(false);
   const [searching, setSearching] = useState(false);
   const [rideId, setRideId] = useState('regular');
-  const [booking, setBooking] = useState(false);
-  const [bookError, setBookError] = useState('');
-  const [booked, setBooked] = useState(null);
-  const [driverLocation, setDriverLocation] = useState(null);
-  const [driverAccepted, setDriverAccepted] = useState(false);
-  const [driverName, setDriverName] = useState(null);
-  const [driverAvatar, setDriverAvatar] = useState(null);
-  const [rideCompleted, setRideCompleted] = useState(false);
-  const [showAssistant, setShowAssistant] = useState(false);
-  const [nlBookingText, setNlBookingText] = useState('');
-  const [nlBookingLoading, setNlBookingLoading] = useState(false);
-  const [nlBookingResult, setNlBookingResult] = useState(null);
-  const [showNlBooking, setShowNlBooking] = useState(false);
+
   useEffect(() => {
     const container = document.getElementById('mobile-map-container');
     if (!container || mapRef.current) return undefined;
@@ -105,7 +74,6 @@ export function MapApp() {
           const { latitude: lat, longitude: lng } = pos.coords;
           map.setView([lat, lng], 15);
           setGpsText('GPS lock acquired • tap "Use current location" to set pickup');
-          // Bias place search toward the user's actual location.
           setUserLocation(lat, lng);
         },
         () => setGpsText('GPS not available • Using default location'),
@@ -120,15 +88,11 @@ export function MapApp() {
     };
   }, []);
 
-  // ── Dynamic autocomplete (no hardcoding) ──
-  // Every keystroke hits /api/places/search -> Photon + Nominatim,
-  // Area-biased server-side. No LOCATIONS / STATIC_COORDS needed.
   const searchSuggestions = async (value) => {
     const q = (value || '').trim();
     if (q.length < 2) { setSuggestions([]); setSearching(false); return; }
     setSearching(true);
     try {
-      // Use location-biased search so nearby places surface first.
       const hits = await searchPlaces(q, { useLocation: true });
       setSuggestions(hits);
     } finally {
@@ -143,7 +107,6 @@ export function MapApp() {
     lastRouteKeyRef.current = null;
     if (searchTimeoutRef.current) clearTimeout(searchTimeoutRef.current);
     searchTimeoutRef.current = setTimeout(() => searchSuggestions(value), SEARCH_DEBOUNCE_MS);
-    // Sync to URL (debounced to avoid excessive history entries)
     urlSyncRef.current = true;
     setTimeout(() => {
       if (urlSyncRef.current) {
@@ -165,7 +128,6 @@ export function MapApp() {
     lastRouteKeyRef.current = null;
     if (searchTimeoutRef.current) clearTimeout(searchTimeoutRef.current);
     searchTimeoutRef.current = setTimeout(() => searchSuggestions(value), SEARCH_DEBOUNCE_MS);
-    // Sync to URL (debounced to avoid excessive history entries)
     urlSyncRef.current = true;
     setTimeout(() => {
       if (urlSyncRef.current) {
@@ -185,7 +147,6 @@ export function MapApp() {
     const ref = which === 'start' ? startMarkerRef : endMarkerRef;
     if (ref.current) mapRef.current.removeLayer(ref.current);
 
-    // Google Maps style red pin markers
     const isPickup = which === 'start';
     const pinClass = isPickup ? 'green-pin-marker' : 'red-pin-marker';
     const pinLabel = isPickup ? 'Pickup' : 'Drop-off';
@@ -203,8 +164,6 @@ export function MapApp() {
     setActiveInput(null);
   };
 
-  // Resolve a place to coordinates: stored marker first, then live geocode.
-  // Works for ANY place in the search area — nothing is hardcoded.
   const resolveCoord = async (which, name) => {
     const stored = which === 'start' ? startCoord : destCoord;
     const cur = which === 'start' ? startStr : destStr;
@@ -213,7 +172,6 @@ export function MapApp() {
   };
 
   const chooseSuggestion = (s) => {
-    // Suggestion already carries lat/lng from Photon/Nominatim.
     if (!Number.isFinite(s?.lat) || !Number.isFinite(s?.lng)) {
       if (activeInput === 'start') setStartStr(s.name); else setDestStr(s.name);
       setSuggestions([]); setActiveInput(null); return;
@@ -221,7 +179,6 @@ export function MapApp() {
     if (mapRef.current) mapRef.current.setView([s.lat, s.lng], 15);
     if (activeInput === 'start') {
       placeMarker('start', s.name, s.lat, s.lng, s.full || s.name);
-      // Sync to URL immediately on selection
       setSearchParams(prev => {
         const next = new URLSearchParams(prev);
         next.set('pickup', s.name);
@@ -229,7 +186,6 @@ export function MapApp() {
       }, { replace: true });
     } else {
       placeMarker('dest', s.name, s.lat, s.lng, s.full || s.name);
-      // Sync to URL immediately on selection
       setSearchParams(prev => {
         const next = new URLSearchParams(prev);
         next.set('dropoff', s.name);
@@ -238,8 +194,6 @@ export function MapApp() {
     }
   };
 
-  // Resolve the pickup point from given coords: reverse-geocode the label,
-  // move the map, and place the pulsing pickup marker (Google Maps style red dot).
   const applyCurrentPickup = async (lat, lng) => {
     let name = 'Current Location';
     try { name = await reverseGeocode(lat, lng); } catch { /* keep default */ }
@@ -247,7 +201,6 @@ export function MapApp() {
       mapRef.current.setView([lat, lng], 15);
       const ref = startMarkerRef.current;
       if (ref) mapRef.current.removeLayer(ref);
-      // Google Maps style current location - red pulsing dot
       const icon = L.divIcon({
         className: 'user-location-marker',
         html: '<div class="user-location-marker"><div class="pulse-ring"></div><div class="dot"></div></div>',
@@ -260,7 +213,6 @@ export function MapApp() {
     setStartCoord({ lat, lng });
     setUserLocation(lat, lng);
     setRouteResult(null);
-    // Sync to URL
     setSearchParams(prev => {
       const next = new URLSearchParams(prev);
       next.set('pickup', name);
@@ -268,9 +220,6 @@ export function MapApp() {
     }, { replace: true });
   };
 
-  // Approximate location from the caller's public IP (backend proxies keyless
-  // geo services). Used when browser GPS fails — denied permission, insecure
-  // HTTP origin (e.g. testing over LAN), timeout, or no GPS hardware.
   const pickupFromIpLocation = async () => {
     const d = await apiGeoIp();
     if (!Number.isFinite(d?.lat) || !Number.isFinite(d?.lon)) return false;
@@ -280,7 +229,6 @@ export function MapApp() {
     return true;
   };
 
-  // Use the device's real GPS position as the pickup point + reverse-geocoded label.
   const useCurrentLocation = () => {
     setLocating(true);
     setRouteError('');
@@ -302,7 +250,6 @@ export function MapApp() {
     };
 
     if (!navigator.geolocation) {
-      // No geolocation API at all (e.g. insecure context) → try IP fallback.
       onGeoError({ code: null });
       return;
     }
@@ -321,74 +268,6 @@ export function MapApp() {
     );
   };
 
-  // ── Real-time driver tracking for a booked ride ──────────────────────────
-  // Connects to Socket.io, joins the ride room, and listens for the driver
-  // accepting the trip, live location updates, and completion/cancellation.
-  useEffect(() => {
-    if (!booked || !user) return;
-    const token = getAccessToken();
-    if (!token) return;
-
-    const s = connectSocket(token);
-    socketRef.current = s;
-    joinRide(s, booked.id);
-    joinUser(s, user.id);
-    setRideStatus(booked.status);
-
-    const unsubAccepted = onRideEvent(s, 'ride-accepted', async (data) => {
-      setDriverAccepted(true);
-      setRideStatus('accepted');
-      // Capture driver details from the accepted-ride payload so the
-      // passenger can see who accepted their booking.
-      if (data?.driverName) setDriverName(data.driverName);
-      if (data.driverAvatar !== undefined) setDriverAvatar(data.driverAvatar);
-      // Driver may already be at/near pickup; draw a line to pickup if provided.
-      if (data?.pickupCoord) {
-        drawDriverLine(data.pickupCoord.lat, data.pickupCoord.lng);
-      }
-      // AI-generated toast notification
-      const driver = data?.driverName || 'Your driver';
-      const trike = data?.trikeNumber ? ` (Trike #${data.trikeNumber})` : '';
-      const aiMessage = await generateRideNotification('accepted', driver, data?.trikeNumber ?? undefined);
-      success(aiMessage ?? `${driver}${trike} accepted your ride! They're on the way.`, { duration: 6000 });
-    });
-    const unsubCompleted = onRideEvent(s, 'ride-completed', async () => {
-      setRideCompleted(true);
-      setRideStatus('completed');
-      const aiMessage = await generateRideNotification('completed', driverName, undefined);
-      success(aiMessage ?? 'Your ride is complete. Thank you for choosing Fairtrike!', { duration: 6000 });
-    });
-    const unsubCancelled = onRideEvent(s, 'ride-cancelled', () => {
-      setRideStatus('cancelled');
-      warning('Your ride was cancelled. You can book a new one anytime.', { duration: 6000 });
-    });
-    const unsubLocation = onDriverLocation(s, (data) => {
-      setDriverLocation({ lat: data.lat, lng: data.lng, at: data.at });
-      updateDriverMarker(data.lat, data.lng);
-      if (booked?.pickupCoord) {
-        drawDriverLine(data.lat, data.lng, booked.pickupCoord.lat, booked.pickupCoord.lng);
-      }
-    });
-
-    // Live account approval notification for the passenger.
-    const unsubUserStatus = onAdminUserStatusChanged(s, (data) => {
-      if (data.id === user.id) {
-        warning(`Your account has been ${data.status}.`);
-      }
-    });
-
-    return () => {
-      unsubAccepted();
-      unsubCompleted();
-      unsubCancelled();
-      unsubLocation();
-      unsubUserStatus();
-      leaveRide(s, booked.id);
-      disconnectSocket();
-      socketRef.current = null;
-    };
-  }, [booked, user]);
-
   const applyQuickDest = async (value) => {
     setDestStr(value);
     setRouteResult(null);
@@ -397,7 +276,6 @@ export function MapApp() {
       mapRef.current.setView([geo.lat, geo.lng], 14);
       placeMarker('dest', value, geo.lat, geo.lng, 'Destination');
     }
-    // Sync to URL
     setSearchParams(prev => {
       const next = new URLSearchParams(prev);
       next.set('dropoff', value);
@@ -405,7 +283,6 @@ export function MapApp() {
     }, { replace: true });
   };
 
-  
   const drawRoute = (coords) => {
     if (!mapRef.current) return;
     if (routeLineRef.current) mapRef.current.removeLayer(routeLineRef.current);
@@ -415,50 +292,7 @@ export function MapApp() {
     mapRef.current.fitBounds([[Math.min(...lats), Math.min(...lngs)], [Math.max(...lats), Math.max(...lngs)]], { padding: [40, 40] });
   };
 
-  // ── Driver live marker + approaching line ────────────────────────────────
-  const DRIVER_ICON = L.divIcon({
-    className: 'driver-marker',
-    html: '<div style="width:10px;height:10px;background:#1a73e8;border-radius:50%;border:2px solid #fff;box-shadow:0 2px 4px rgba(0,0,0,0.3);"></div>',
-    iconSize: [24, 24], iconAnchor: [12, 12],
-  });
-
-  const updateDriverMarker = (lat, lng) => {
-    if (!mapRef.current) return;
-    if (driverMarkerRef.current) {
-      driverMarkerRef.current.setLatLng([lat, lng]);
-    } else {
-      driverMarkerRef.current = L.marker([lat, lng], { icon: DRIVER_ICON }).addTo(mapRef.current);
-      driverMarkerRef.current.bindPopup('Driver');
-    }
-  };
-
-  const drawDriverLine = (fromLat, fromLng, toLat, toLng) => {
-    if (!mapRef.current) return;
-    if (driverRouteLineRef.current) mapRef.current.removeLayer(driverRouteLineRef.current);
-    driverRouteLineRef.current = L.polyline(
-      [[fromLat, fromLng], [toLat, toLng]],
-      { color: '#1a73e8', weight: 3, dashArray: '6, 8', opacity: 0.8 }
-    ).addTo(mapRef.current);
-  };
-
-  // ── AI-generated ride notifications ──
-  // Calls the backend /api/ai/notification endpoint (Gemini) to generate a
-  // warm, Filipino-friendly ride-status message. Falls back to a default
-  // message if the AI request fails so the user is never left without a toast.
-  const generateRideNotification = useCallback(
-    async (status, driverName, trikeNumber) => {
-      try {
-        const res = await apiAiNotification({ status, driverName, trikeNumber });
-        return res.message;
-      } catch {
-        return null;
-      }
-    },
-    []
-  );
-
   const calculateRoute = async () => {
-    // Resolve both coordinates in parallel (independent lookups).
     const [a, b] = await Promise.all([
       resolveCoord('start', startStr),
       resolveCoord('dest', destStr),
@@ -468,7 +302,6 @@ export function MapApp() {
       setRouteError('Location not recognized. Pick a place from the suggestions, or tap "Use Current Location" for pickup.');
       return;
     }
-    // Dedup: skip recalculating an identical route we already have.
     const routeKey = `${startStr}|${destStr}`;
     if (routeKey === lastRouteKeyRef.current && routeResult) {
       resolvedCoordsRef.current = { start: a, dest: b };
@@ -479,8 +312,6 @@ export function MapApp() {
     setRouteError('');
     setCalculating(true);
     try {
-      // Backend OSRM proxy with 'driving' mode (tricylcles are motor vehicles on roads)
-      // Falls back to direct estimate if routing service unavailable.
       let distance = null;
       let duration = null;
       let line = null;
@@ -494,9 +325,7 @@ export function MapApp() {
       }
       if (distance == null) {
         const directM = haversine(a, b);
-        // Pad by 30% for road routing (tricycles often take smaller roads), minimum 600m
         distance = Math.max(600, Math.round(directM * 1.3));
-        // Tricycle avg speed ~15-20 km/h in city traffic
         duration = ((distance / 1000) / 18) * 3600;
         line = [[a.lat, a.lng], [b.lat, b.lng]];
       }
@@ -507,102 +336,11 @@ export function MapApp() {
     }
   };
 
-  // ── Request a ride ──────────────────────────────────────
-  // POSTs the booking to /api/rides so the driver console queue receives it.
-  // The server recomputes the fare authoritatively
-  // (backend/lib/fares.js), so we only send distance, coordinates, and the
-  // selected fare tier (regular / pwd / discounted — the statutory 20%
-  // discount for PWD, student, and senior fares is applied server-side).
-  // Handle natural language booking parse
-  const handleNlBooking = async () => {
-    const text = nlBookingText.trim();
-    if (!text || nlBookingLoading) return;
-
-    setNlBookingLoading(true);
-    setNlBookingResult(null);
-    try {
-      const parsed = await apiAiParseBooking(text);
-      setNlBookingResult(parsed);
-
-      if (!parsed.needs_clarification && parsed.pickup && parsed.dropoff) {
-        // Auto-fill the parsed values
-        const a = await geocodePlaceFreeText(parsed.pickup);
-        const b = await geocodePlaceFreeText(parsed.dropoff);
-        if (a && b) {
-          setStartStr(parsed.pickup);
-          setDestStr(parsed.dropoff);
-          setStartCoord(a);
-          setDestCoord(b);
-          resolvedCoordsRef.current = { start: a, dest: b };
-          lastRouteKeyRef.current = null; // force recalc on next calculateRoute
-          placeMarker('start', parsed.pickup, a.lat, a.lng, parsed.pickup);
-          placeMarker('dest', parsed.dropoff, b.lat, b.lng, parsed.dropoff);
-          // Trigger route calculation
-          calculateRoute();
-          // Update ride type based on parsed tier
-          if (parsed.tier && parsed.tier !== 'regular') {
-            setRideId(parsed.tier);
-          }
-        }
-      }
-    } catch (err) {
-      setRouteError('Failed to parse booking. Please try again or fill manually.');
-    } finally {
-      setNlBookingLoading(false);
-    }
-  };
-
-  const requestRide = async () => {
-    if (!user) {
-      navigate('/login');
-      return;
-    }
-    // Reuse already-resolved coordinates so we don't re-geocode the same
-    // pickup/dropoff after the user has already calculated the route.
-    let { start: a, dest: b } = resolvedCoordsRef.current;
-    if (!a || !b) {
-      // Fallback: geocode on demand when the route hasn't been calculated yet.
-      [a, b] = await Promise.all([
-        resolveCoord('start', startStr),
-        resolveCoord('dest', destStr),
-      ]);
-      resolvedCoordsRef.current = { start: a, dest: b };
-    }
-    if (!a || !b) {
-      setBookError('Pick a valid pickup and drop-off point before requesting a ride.');
-      return;
-    }
-    setBookError('');
-    setBooking(true);
-    try {
-      // Reuse the routed distance when available, otherwise estimate it.
-      const distance = Number.isFinite(routeResult?.distance) ? routeResult.distance : haversine(a, b);
-      const data = await apiCreateRide({
-        passenger_name: user.fullname || null,
-        pickup_label: startStr,
-        dropoff_label: destStr,
-        pickup_coord: a,
-        dropoff_coord: b,
-        distance_m: Math.round(distance),
-        ride_type: rideId,
-      });
-      setBooked(data.ride);
-    } catch (err) {
-      setBookError(err.message);
-    } finally {
-      setBooking(false);
-    }
-  };
-
   const selectedRide = RIDE_OPTIONS.find((r) => r.id === rideId) || RIDE_OPTIONS[0];
 
-  // Per-tier fares from the routed distance. PWD and student/senior tiers apply
-  // the mandatory 20% discount: ₱30.00 × 0.20 = ₱6.00 off → ₱24.00 to pay.
   const fares = useMemo(() => {
     if (!routeResult) return null;
-    const km = routeResult.distance / 1000;
     const round = (n) => Math.round(n * 100) / 100;
-    // Flat base fare only — no per-km charge.
     const regular = Math.max(FARE.minFloors.regular, BASE_FARE);
     const pwd = Math.max(FARE.minFloors.pwd, (1 - FARE.pwdDiscount) * BASE_FARE);
     const discounted = Math.max(FARE.minFloors.discounted, (1 - FARE.studentDiscount) * BASE_FARE);
@@ -621,7 +359,7 @@ export function MapApp() {
           <div id="mobile-map-container" className="w-full h-44 z-0" />
           <div className="absolute top-3 left-3 bg-surface/90 backdrop-blur-md px-space-sm py-1 rounded-full shadow-sm flex items-center gap-1.5">
             <span className="w-2.5 h-2.5 rounded-full bg-secondary animate-ping" />
-            <span className="text-label-sm text-primary tracking-wide uppercase">Live Route Nav</span>
+            <span className="text-label-sm text-primary tracking-wide uppercase">Fare Calculator</span>
           </div>
           <div className="absolute bottom-3 right-3 bg-primary text-on-primary px-3 py-1.5 rounded-lg shadow-md flex items-center gap-1.5">
             <Icon name="schedule" size={18} />
@@ -679,64 +417,6 @@ export function MapApp() {
             </div>
           </div>
 
-          {/* Natural Language Booking */}
-          <button
-            type="button"
-            onClick={() => setShowNlBooking(!showNlBooking)}
-            className="w-full flex items-center justify-between p-2 rounded-lg bg-surface-container-high/50 hover:bg-surface-container-high transition-colors"
-          >
-            <div className="flex items-center gap-2">
-              <Icon name="auto_awesome" size={20} className="text-primary" />
-              <span className="text-label-md font-medium">Book with AI (natural language)</span>
-            </div>
-            <Icon name={showNlBooking ? 'expand_less' : 'expand_more'} size={20} className="text-on-surface-variant" />
-          </button>
-
-          {showNlBooking && (
-            <div className="space-y-3 animate-slide-down">
-              <div>
-                <label className="block text-label-sm text-secondary mb-1">Describe your ride</label>
-                <textarea
-                  value={nlBookingText}
-                  onChange={(e) => setNlBookingText(e.target.value)}
-                  placeholder={NL_PLACEHOLDER}
-                  rows={2}
-                  className="w-full bg-surface-container-low rounded-lg px-3 py-2.5 text-label-md text-on-surface focus:outline-none resize-none"
-                />
-              </div>
-              <button
-                type="button"
-                onClick={handleNlBooking}
-                disabled={nlBookingLoading || !nlBookingText.trim()}
-                className="w-full h-11 rounded-lg bg-primary text-on-primary text-label-md font-bold disabled:opacity-60 flex items-center justify-center gap-2"
-              >
-                {nlBookingLoading ? (
-                  <>
-                    <div className="w-4 h-4 border-2 border-on-primary/30 border-t-on-primary rounded-full animate-spin" />
-                    Parsing…
-                  </>
-                ) : (
-                  <>
-                    <Icon name="auto_awesome" size={18} />
-                    Parse & Fill Booking
-                  </>
-                )}
-              </button>
-              {nlBookingResult?.needs_clarification && (
-                <p className="text-body-sm text-warning bg-warning-container/20 rounded-lg p-2 flex items-center gap-1">
-                  <Icon name="help_outline" size={14} />
-                  {nlBookingResult.clarification_question}
-                </p>
-              )}
-              {nlBookingResult && !nlBookingResult.needs_clarification && (
-                <p className="text-body-sm text-tertiary bg-tertiary-container/20 rounded-lg p-2 flex items-center gap-1">
-                  <Icon name="check_circle" size={14} />
-                  Parsed: {nlBookingResult.pickup} → {nlBookingResult.dropoff} ({nlBookingResult.tier})
-                </p>
-              )}
-            </div>
-          )}
-
           {suggestions.length > 0 && (
             <div className="suggestions">
               {suggestions.map((s, i) => (
@@ -759,7 +439,6 @@ export function MapApp() {
               <Icon name="error" size={14} /> {routeError}
             </p>
           )}
-          {/* The tricycle is the only ride — Drive/Walk/Bike mode chips removed */}
           <button
             type="button"
             onClick={calculateRoute}
@@ -782,12 +461,12 @@ export function MapApp() {
                 type="button"
                 onClick={() => {
                   const url = window.location.href;
-                  navigator.share?.({ title: 'Fairtrike Ride', text: `Pickup: ${startStr} → Dropoff: ${destStr}`, url })
+                  navigator.share?.({ title: 'Fairtrike Fare', text: `Pickup: ${startStr} → Dropoff: ${destStr}`, url })
                     .catch(() => navigator.clipboard.writeText(url));
                 }}
                 className="flex-1 h-10 rounded-lg bg-secondary-container text-on-secondary text-label-md font-bold flex items-center justify-center gap-2"
               >
-                <Icon name="share" size={18} /> Share Ride
+                <Icon name="share" size={18} /> Share Fare
               </button>
               <button
                 type="button"
@@ -839,82 +518,10 @@ export function MapApp() {
           ))}
         </div>
 
-        <div className="w-full flex flex-col gap-2">
-          {bookError && (
-            <p className="text-label-sm text-error bg-error-container/40 rounded-lg p-2 flex items-center gap-1">
-              <Icon name="error" size={14} /> {bookError}
-            </p>
-          )}
-          {booked ? (
-            <div className="w-full bg-tertiary-fixed/40 rounded-xl p-3 flex items-start gap-3">
-              <div className="w-8 h-8 rounded-full flex items-center justify-center shrink-0 overflow-hidden">
-                {rideCompleted ? (
-                  <span className="text-tertiary">✓</span>
-                ) : driverAccepted && driverAvatar ? (
-                  <img src={avatarUrl(driverAvatar)} alt={driverName || 'Driver'} className="w-full h-full object-cover" />
-                ) : driverAccepted ? (
-                  <div className="w-full h-full flex items-center justify-center text-label-sm font-bold text-on-surface">
-                    {initialsOf(driverName || 'D')}
-                  </div>
-                ) : driverAccepted ? (
-                  <Icon name="electric_rickshaw" size={16} />
-                ) : (
-                  <Icon name="check_circle" size={18} />
-                )}
-              </div>
-              <div className="min-w-0 grow">
-                <h5 className="text-label-md font-bold leading-tight">
-                  {rideCompleted
-                    ? `Ride #{booked.id} completed`
-                    : driverAccepted
-                      ? `Ride #{booked.id} accepted`
-                      : `Ride #{booked.id} requested`}
-                </h5>
-                {driverAccepted && driverName && (
-                  <p className="text-[11px] text-on-surface-variant leading-tight font-medium">
-                    Driver: {driverName}
-                  </p>
-                )}
-                <p className="text-[11px] text-on-surface-variant leading-tight">
-                  {booked.pickup} → {booked.dropoff} • {formatPeso(booked.fare)}
-                </p>
-                <p className="text-[11px] text-on-surface-variant leading-tight">
-                  {rideCompleted
-                    ? 'Thank you for riding with Fairtrike.'
-                    : driverAccepted
-                      ? driverLocation
-                        ? `Driver is on the way · ${Math.round(
-                            haversine(
-                              { lat: driverLocation.lat, lng: driverLocation.lng },
-                              { lat: booked.pickupCoord.lat, lng: booked.pickupCoord.lng }
-                            ) / 1000
-                          )} km away`
-                        : 'Driver is on the way'
-                      : `Waiting for a driver to accept · Status: ${booked.status}`}
-                </p>
-                {driverAccepted && driverLocation && !rideCompleted && (
-                  <p className="text-[10px] text-on-surface-variant leading-tight">
-                    <span style={{ color: '#1a73e8', fontWeight: 600 }}>🚕</span>{' '}
-                    Driver location is live on the map.
-                  </p>
-                )}
-              </div>
-            </div>
-          ) : (
-            <button
-              type="button"
-              onClick={requestRide}
-              disabled={booking}
-              className="w-full h-12 rounded-xl bg-primary text-on-primary text-label-lg font-bold flex items-center justify-center gap-2 shadow-sm disabled:opacity-60"
-            >
-              <Icon name="near_me" size={20} />
-              {booking ? 'Requesting…' : 'Request Ride'}
-            </button>
-          )}
-          <p className="text-[10px] text-on-surface-variant text-center">
-            Fare is computed on the server from the route distance when the trip is dispatched.
-          </p>
-        </div>
+        <p className="text-[10px] text-on-surface-variant text-center">
+          Fare is computed from the route distance using the standard ₱30.00 flag-down fare.
+          PWD and student/senior riders receive the mandatory 20% discount (₱24.00).
+        </p>
 
         <div className="w-full bg-tertiary-fixed/30 rounded-xl p-3 flex items-center gap-3">
           <div className="w-8 h-8 rounded-full bg-primary text-on-primary flex items-center justify-center shrink-0">
@@ -931,22 +538,6 @@ export function MapApp() {
 
       </main>
       <BottomNav />
-
-      {/* AI Assistant FAB — positioned above bottom nav with safe-area inset */}
-      <button
-        type="button"
-        onClick={() => setShowAssistant(true)}
-        className="fixed right-4 z-40 w-14 h-14 rounded-full bg-primary text-on-primary shadow-xl flex items-center justify-center hover:shadow-2xl active:scale-[0.95] transition-all"
-        style={{
-          bottom: `calc(64px + 16px + env(safe-area-inset-bottom, 0px))`
-        }}
-        aria-label="Open Fairtrike Assistant"
-      >
-        <Icon name="smart_toy" size={28} />
-      </button>
-
-      <AiAssistant isOpen={showAssistant} onClose={() => setShowAssistant(false)} />
     </div>
   );
 }
-
