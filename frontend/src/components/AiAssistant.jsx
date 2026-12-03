@@ -3,9 +3,9 @@ import { apiAiAssistant } from '../api.js';
 import { Icon } from './Icon.jsx';
 
 const WELCOME_MESSAGES = [
-  'Hi! I\'m your Fairtrike assistant. Ask me about fares, booking, or driver requirements.',
-  'Hello! Need help with a ride? I know all about Olongapo trike fares and how to book.',
-  'Welcome! I can help with fares, driver registration, booking, and more. What do you need?',
+  'Hi! I\'m your Fairtrike assistant. Ask me about Olongapo tricycle fares, zones, or how to use the fare calculator.',
+  'Hello! I can help with fare estimates, zone info, and getting around Olongapo by tricycle.',
+  'Welcome! Ask me about fares (₱30 base, 20% PWD/student-senior discount), zones, or Olongapo routes.',
 ];
 
 function AiAssistant({ isOpen, onClose }) {
@@ -160,7 +160,7 @@ function AiAssistant({ isOpen, onClose }) {
             </button>
           </div>
           <p className="text-body-xs text-secondary text-center mt-2">
-            I know about Fairtrike fares, booking, driver registration, and app features.
+            I know about Olongapo tricycle fares, zones, and how to use the fare calculator.
           </p>
         </div>
       </div>
