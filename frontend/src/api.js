@@ -7,3 +7,10 @@ const request = (method, path, opts = {}) =>
 
 // ── Geo ──
 export const apiGeoIp = () => request('GET', '/geo/ip');
+
+// ── AI Assistant ──
+export const apiAiAssistant = (message, conversation = []) =>
+  request('POST', '/ai/assistant', { body: { message, conversation } });
+
+export const apiAiParseBooking = (text) =>
+  request('POST', '/ai/parse-booking', { body: { text } });

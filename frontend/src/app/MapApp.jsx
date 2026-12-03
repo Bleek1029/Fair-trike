@@ -18,6 +18,7 @@ import { haversine } from '../lib/utils.js';
 import { fmtDist, fmtTime, formatPeso } from '../lib/format.js';
 import { loadZones, zoneFeatures, pointInZone, zoneDisplay, ZONE_CONFIG, UNCONFIRMED_COLOR } from '../lib/zones.js';
 import { DataSourcesPanel } from '../components/DataSourcesPanel.jsx';
+import { AiAssistant } from '../components/AiAssistant.jsx';
 
 const BASE_FARE = FARE.base;
 
@@ -87,6 +88,7 @@ export function MapApp() {
   const [searching, setSearching] = useState(false);
   const [rideId, setRideId] = useState('regular');
   const [dataSourcesOpen, setDataSourcesOpen] = useState(false);
+  const [showAssistant, setShowAssistant] = useState(false);
 
   const urlPickup = searchParams.get('pickup');
   const urlDest = searchParams.get('dropoff');
@@ -820,15 +822,30 @@ export function MapApp() {
       <button
         type="button"
         onClick={() => setDataSourcesOpen(true)}
-        className="fixed right-4 bottom-4 w-12 h-12 rounded-full bg-surface-container-low text-on-surface shadow-lg flex items-center justify-center hover:bg-surface-container-highest transition-colors"
+        className="fixed right-4 bottom-20 w-12 h-12 rounded-full bg-surface-container-low text-on-surface shadow-lg flex items-center justify-center hover:bg-surface-container-highest transition-colors"
         aria-label="Data sources &amp; disclaimer"
       >
         <Icon name="info" size={20} />
       </button>
 
+      {/* AI Assistant FAB */}
+      <button
+        type="button"
+        onClick={() => setShowAssistant(true)}
+        className="fixed right-4 bottom-4 w-12 h-12 rounded-full bg-primary text-on-primary shadow-xl flex items-center justify-center hover:bg-primary-container transition-all"
+        aria-label="Open Fairtrike Assistant"
+      >
+        <Icon name="smart_toy" size={28} />
+      </button>
+
       <DataSourcesPanel
         open={dataSourcesOpen}
         onClose={() => setDataSourcesOpen(false)}
+      />
+
+      <AiAssistant
+        isOpen={showAssistant}
+        onClose={() => setShowAssistant(false)}
       />
     </div>
   );

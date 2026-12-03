@@ -6,6 +6,7 @@ import fs from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { env } from './config.js';
 import { testConnection, ensureDatabase } from './db.js';
+import aiRouter from './routes/ai.js';
 import routingRouter from './routes/routing.js';
 import geoRouter from './routes/geo.js';
 import placesRouter from './routes/places.js';
@@ -69,6 +70,7 @@ app.use(requestLogger);
 app.use(metricsMiddleware);
 
 // ── API Routes ──────────────────────────────────────────
+app.use('/api/ai', aiRouter);
 app.use('/api/route', routingRouter);
 app.use('/api/geo', geoRouter);
 app.use('/api/places', placesRouter);
