@@ -828,11 +828,11 @@ export function MapApp() {
         <Icon name="info" size={20} />
       </button>
 
-      {/* AI Assistant FAB */}
+      {/* AI Assistant FAB — sits above the bottom nav on mobile */}
       <button
         type="button"
         onClick={() => setShowAssistant(true)}
-        className="fixed right-4 bottom-4 w-12 h-12 rounded-full bg-primary text-on-primary shadow-xl flex items-center justify-center hover:bg-primary-container transition-all"
+        className="fixed right-4 bottom-[calc(64px+16px+env(safe-area-inset-bottom,0px))] w-12 h-12 rounded-full bg-primary text-on-primary shadow-xl z-50 flex items-center justify-center hover:bg-primary-container transition-all"
         aria-label="Open Fairtrike Assistant"
       >
         <Icon name="smart_toy" size={28} />
