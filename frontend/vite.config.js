@@ -49,7 +49,7 @@ export default defineConfig({
     indexHtmlVersionPlugin(),
     VitePWA({
       registerType: 'autoUpdate',
-      includeAssets: ['favicon.svg', 'robots.txt'],
+      includeAssets: ['favicon.svg', 'robots.txt', '/data/zones.geojson'],
       manifest: {
         name: 'Fairtrike',
         short_name: 'Fairtrike',

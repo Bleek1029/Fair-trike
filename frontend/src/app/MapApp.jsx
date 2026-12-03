@@ -1,6 +1,7 @@
 import React, { useEffect, useMemo, useRef, useState, useCallback } from 'react';
 import { useLocation, useSearchParams } from 'react-router-dom';
-import L from 'leaflet';
+import * as maplibregl from 'maplibre-gl';
+import 'maplibre-gl/dist/maplibre-gl.css';
 import { fetchRoute, geocodePlaceFreeText, reverseGeocode, searchPlaces, setUserLocation } from '../lib/places.js';
 import { MobileHeader } from '../components/MobileHeader.jsx';
 import { BottomNav } from '../components/BottomNav.jsx';
@@ -12,13 +13,27 @@ import { FARE, MAP_DEFAULT_CENTER, MAP_DEFAULT_ZOOM, SEARCH_DEBOUNCE_MS, EMERGEN
 import { apiGeoIp } from '../api.js';
 import { haversine } from '../lib/utils.js';
 import { fmtDist, fmtTime, formatPeso } from '../lib/format.js';
+import { loadZones, zoneFeatures, pointInZone, zoneDisplay, ZONE_CONFIG, UNCONFIRMED_COLOR } from '../lib/zones.js';
+import { DataSourcesPanel } from '../components/DataSourcesPanel.jsx';
 
 const BASE_FARE = FARE.base;
 
 const NL_PLACEHOLDER = 'e.g., "Rizal Triangle to Gordon College" or "SM Olongapo to Robinson\'s Place"';
 
-// ── Ride options (fare tiers). The tricycle is the only ride —
-//    Drive / Walk / Bike travel modes have been removed. ──
+// ── Base map style (OpenFreeMap / OpenMapTiles vector tiles) ──
+// Vector tiles render roads, walking paths, buildings, and land use with
+// crisp zooming — ideal for route lines, walking paths, and boarding/alighting
+// pins. OpenFreeMap provides free OpenMapTiles-based styles.
+//
+// Source: https://openfreemap.org/ (OpenMapTiles community styles)
+//   • liberty style: https://openfreemap.org/liberty/style.json
+//
+// Route lines and pins are added as separate MapLibre layers on top of this
+// base style so they stay crisp at any zoom level.
+const BASE_STYLE_URL =
+  'https://openfreemap.org/liberty/style.json';
+
+// ── Ride options (fare tiers). The tricycle is the only ride ──
 const RIDE_OPTIONS = [
   { id: 'regular', title: 'Standard Regular', icon: 'electric_rickshaw', desc: 'Standard trike fare · ₱30.00 flag-down' },
   { id: 'pwd', title: 'PWD', icon: 'accessible', badge: '20% OFF', badgeClass: 'bg-primary-container text-on-primary', desc: 'Persons with Disability — 20% off by law' },
@@ -34,19 +49,20 @@ export function MapApp() {
   const mapRef = useRef(null);
   const startMarkerRef = useRef(null);
   const endMarkerRef = useRef(null);
-  const routeLineRef = useRef(null);
   const searchTimeoutRef = useRef(null);
   const urlSyncRef = useRef(false);
   const resolvedCoordsRef = useRef({ start: null, dest: null });
   const lastRouteKeyRef = useRef(null);
+  const zoneLayerRef = useRef(null); // { source, fillLayer, lineLayer }
+  const routeSourceRef = useRef(null); // MapLibre GeoJSON source for route line
 
-  const urlPickup = searchParams.get('pickup');
-  const urlDest = searchParams.get('dropoff');
-  const initialPickup = urlPickup || 'East Bajac-Bajac Public Plaza Terminal';
-  const initialDest = urlDest || '';
+  const [zonesLoaded, setZonesLoaded] = useState(false);
+  const [zonesError, setZonesError] = useState('');
+  const [zonesVisible, setZonesVisible] = useState(true);
+  const [selectedZone, setSelectedZone] = useState(null); // { zone, feature }
 
-  const [startStr, setStartStr] = useState(initialPickup);
-  const [destStr, setDestStr] = useState(initialDest);
+  const [startStr, setStartStr] = useState('');
+  const [destStr, setDestStr] = useState('');
   const [startCoord, setStartCoord] = useState(null);
   const [destCoord, setDestCoord] = useState(null);
   const [routeError, setRouteError] = useState('');
@@ -58,21 +74,44 @@ export function MapApp() {
   const [calculating, setCalculating] = useState(false);
   const [searching, setSearching] = useState(false);
   const [rideId, setRideId] = useState('regular');
+  const [dataSourcesOpen, setDataSourcesOpen] = useState(false);
 
+  const urlPickup = searchParams.get('pickup');
+  const urlDest = searchParams.get('dropoff');
+  const initialPickup = urlPickup || 'East Bajac-Bajac Public Plaza Terminal';
+  const initialDest = urlDest || '';
+
+  // ── Map initialization (MapLibre GL JS) ──
   useEffect(() => {
     const container = document.getElementById('mobile-map-container');
     if (!container || mapRef.current) return undefined;
-    const map = L.map('mobile-map-container', {
-      center: MAP_DEFAULT_CENTER, zoom: MAP_DEFAULT_ZOOM, zoomControl: false, attributionControl: false,
+
+    const map = new maplibregl.Map({
+      container: 'mobile-map-container',
+      style: BASE_STYLE_URL,
+      center: [MAP_DEFAULT_CENTER[1], MAP_DEFAULT_CENTER[0]], // [lng, lat]
+      zoom: MAP_DEFAULT_ZOOM,
     });
+
     mapRef.current = map;
-    L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', { maxZoom: 19, minZoom: 3 }).addTo(map);
-    L.control.zoom({ position: 'topright' }).addTo(map);
+
+    map.addControl(new maplibregl.NavigationControl(), 'top-right');
+
+    // Load zones and add them as a layer once available.
+    loadZones()
+      .then(() => {
+        setZonesLoaded(true);
+        addZoneLayer(map);
+      })
+      .catch((err) => {
+        setZonesError(`Zones unavailable: ${err.message}`);
+      });
+
     if (navigator.geolocation) {
       navigator.geolocation.getCurrentPosition(
         (pos) => {
           const { latitude: lat, longitude: lng } = pos.coords;
-          map.setView([lat, lng], 15);
+          map.setView ? null : map.easeTo({ center: [lng, lat], zoom: 15 });
           setGpsText('GPS lock acquired • tap "Use current location" to set pickup');
           setUserLocation(lat, lng);
         },
@@ -82,12 +121,203 @@ export function MapApp() {
     } else {
       setGpsText('Geolocation not supported');
     }
+
+    // Map click → show zone under the tapped point.
+    map.on('click', async (e) => {
+      const { lng, lat } = e.lngLat;
+      const hit = await pointInZone(lat, lng);
+      if (hit.zone) {
+        const disp = zoneDisplay(hit.zone);
+        setSelectedZone({
+          zone: hit.zone,
+          name: disp ? disp.name : hit.zone,
+          color: disp ? disp.color : UNCONFIRMED_COLOR,
+          confirmed: hit.confirmed,
+          lat,
+          lng,
+        });
+        const label = hit.confirmed
+          ? `${disp.name} zone`
+          : 'Zone not confirmed';
+        new maplibregl.Popup({ offset: 25 })
+          .setLngLat([lng, lat])
+          .setHTML(`<strong>${label}</strong><div style="font-size:12px">${disp ? disp.barangays?.join(', ') : ''}</div>`)
+          .addTo(map);
+      } else {
+        setSelectedZone(null);
+      }
+    });
+
     return () => {
-      if (mapRef.current && typeof mapRef.current.remove === 'function') mapRef.current.remove();
-      mapRef.current = null;
+      if (mapRef.current) {
+        mapRef.current.remove();
+        mapRef.current = null;
+      }
     };
   }, []);
 
+  // ── Add zones as MapLibre layers ──
+  async function addZoneLayer(map) {
+    const features = zoneFeatures();
+    if (features.length === 0) return;
+
+    const data = {
+      type: 'FeatureCollection',
+      features: features.filter((f) => f.geometry),
+    };
+
+    map.addSource('zones', { type: 'geojson', data });
+
+    // Zone fill layer (colored per zone).
+    map.addLayer({
+      id: 'zone-fill',
+      type: 'fill',
+      source: 'zones',
+      paint: {
+        'fill-color': [
+          'case',
+          ['boolean', ['feature-state', { key: 'hovered' }], false], '#ffffff00',
+          ['get', 'color'],
+        ],
+        'fill-opacity': 0.35,
+      },
+      filter: zonesVisible ? ['==', ['boolean', true, true]] : ['==', ['boolean', false, false]],
+    });
+
+    // Zone outline layer.
+    map.addLayer({
+      id: 'zone-line',
+      type: 'line',
+      source: 'zones',
+      paint: {
+        'line-color': ['get', 'color'],
+        'line-width': 2,
+        'line-opacity': 0.8,
+      },
+      filter: zonesVisible ? ['==', ['boolean', true, true]] : ['==', ['boolean', false, false]],
+    });
+
+    zoneLayerRef.current = { source: 'zones', fillLayer: 'zone-fill', lineLayer: 'zone-line' };
+
+    // Terminal markers (empty for now, ready for field GPS points).
+    addTerminalMarkers(map, features);
+  }
+
+  function addTerminalMarkers(map, features) {
+    // Terminals come from zones.geojson properties (empty for now).
+    // Each terminal is { name, lat, lng }. Render as small circle markers.
+    for (const feature of features) {
+      const props = feature.properties || {};
+      const terminals = props.terminals || [];
+      for (const t of terminals) {
+        if (t.lat == null || t.lng == null) continue;
+        new maplibregl.Marker({ color: props.color || UNCONFIRMED_COLOR })
+          .setLngLat([t.lng, t.lat])
+          .setPopup(new maplibregl.Popup().setHTML(`<strong>${t.name}</strong><div style="font-size:12px">${props.name}</div>`))
+          .addTo(map);
+      }
+    }
+  }
+
+  function setZonesLayerVisibility(visible) {
+    const map = mapRef.current;
+    const z = zoneLayerRef.current;
+    if (!map || !z) return;
+    const f = visible ? ['==', ['boolean', true, true]] : ['==', ['boolean', false, false]];
+    map.setFilter(z.fillLayer, f);
+    map.setFilter(z.lineLayer, f);
+    setZonesVisible(visible);
+  }
+
+  // ── Route line (MapLibre GeoJSON source + line layer) ──
+  function drawRoute(coords) {
+    const map = mapRef.current;
+    if (!map) return;
+
+    const geojson = {
+      type: 'FeatureCollection',
+      features: [
+        {
+          type: 'Feature',
+          geometry: {
+            type: 'LineString',
+            coordinates: coords.map((c) => [c[1], c[0]]), // [lat,lng] → [lng,lat]
+          },
+        },
+      ],
+    };
+
+    if (routeSourceRef.current) {
+      routeSourceRef.current.setData(geojson);
+    } else {
+      map.addSource('route-line', { type: 'geojson', data: geojson });
+      map.addLayer({
+        id: 'route-line',
+        type: 'line',
+        source: 'route-line',
+        paint: {
+          'line-color': '#0d5c3a',
+          'line-width': 4,
+          'line-opacity': 0.9,
+        },
+      });
+      routeSourceRef.current = map.getSource('route-line');
+    }
+
+    const lats = coords.map((c) => c[0]);
+    const lngs = coords.map((c) => c[1]);
+    map.easeTo({
+      center: [(Math.min(...lngs) + Math.max(...lngs)) / 2, (Math.min(...lats) + Math.max(...lats)) / 2],
+      zoom: 13,
+      padding: { top: 60, bottom: 60, left: 40, right: 40 },
+    });
+  }
+
+  function clearRoute() {
+    const map = mapRef.current;
+    if (!map) return;
+    if (map.getLayer('route-line')) map.removeLayer('route-line');
+    if (map.getSource('route-line')) map.removeSource('route-line');
+    routeSourceRef.current = null;
+  }
+
+  // ── Pickup / dropoff markers ──
+  function placeMarker(which, name, lat, lng, label) {
+    const map = mapRef.current;
+    if (!map) return;
+
+    const ref = which === 'start' ? startMarkerRef : endMarkerRef;
+    if (ref.current) ref.current.remove();
+
+    const isPickup = which === 'start';
+    const color = isPickup ? '#16A34A' : '#DC2626'; // green pickup, red dropoff
+    const marker = new maplibregl.Marker({ color, draggable: false })
+      .setLngLat([lng, lat])
+      .setPopup(new maplibregl.Popup({ offset: 25 }).setHTML(`<strong>${pinLabel(which)}: ${label || name}</strong>`))
+      .addTo(map);
+    ref.current = marker;
+
+    if (which === 'start') {
+      setStartStr(name);
+      setStartCoord({ lat, lng });
+    } else {
+      setDestStr(name);
+      setDestCoord({ lat, lng });
+    }
+    setSuggestions([]);
+    setActiveInput(null);
+  }
+
+  function pinLabel(which) {
+    return which === 'start' ? 'Pickup' : 'Drop-off';
+  }
+
+  function clearMarkers() {
+    if (startMarkerRef.current) { startMarkerRef.current.remove(); startMarkerRef.current = null; }
+    if (endMarkerRef.current) { endMarkerRef.current.remove(); endMarkerRef.current = null; }
+  }
+
+  // ── Search ──
   const searchSuggestions = async (value) => {
     const q = (value || '').trim();
     if (q.length < 2) { setSuggestions([]); setSearching(false); return; }
@@ -142,28 +372,6 @@ export function MapApp() {
     }, 300);
   }, [searchParams, setSearchParams]);
 
-  const placeMarker = (which, name, lat, lng, label) => {
-    if (!mapRef.current) return;
-    const ref = which === 'start' ? startMarkerRef : endMarkerRef;
-    if (ref.current) mapRef.current.removeLayer(ref.current);
-
-    const isPickup = which === 'start';
-    const pinClass = isPickup ? 'green-pin-marker' : 'red-pin-marker';
-    const pinLabel = isPickup ? 'Pickup' : 'Drop-off';
-    const icon = L.divIcon({
-      className: `${pinClass} pin-marker`,
-      html: `<div class="${pinClass} pin-marker"><div class="pin"><div class="pin-label">${pinLabel}</div></div></div>`,
-      iconSize: [28, 44], iconAnchor: [14, 44],
-    });
-
-    ref.current = L.marker([lat, lng], { icon, draggable: false }).addTo(mapRef.current);
-    ref.current.bindPopup(`${pinLabel}: ${label || name}`);
-    if (which === 'start') { setStartStr(name); setStartCoord({ lat, lng }); }
-    else { setDestStr(name); setDestCoord({ lat, lng }); }
-    setSuggestions([]);
-    setActiveInput(null);
-  };
-
   const resolveCoord = async (which, name) => {
     const stored = which === 'start' ? startCoord : destCoord;
     const cur = which === 'start' ? startStr : destStr;
@@ -176,7 +384,8 @@ export function MapApp() {
       if (activeInput === 'start') setStartStr(s.name); else setDestStr(s.name);
       setSuggestions([]); setActiveInput(null); return;
     }
-    if (mapRef.current) mapRef.current.setView([s.lat, s.lng], 15);
+    const map = mapRef.current;
+    if (map) map.easeTo({ center: [s.lng, s.lat], zoom: 15 });
     if (activeInput === 'start') {
       placeMarker('start', s.name, s.lat, s.lng, s.full || s.name);
       setSearchParams(prev => {
@@ -195,20 +404,17 @@ export function MapApp() {
   };
 
   const applyCurrentPickup = async (lat, lng) => {
+    const map = mapRef.current;
     let name = 'Current Location';
     try { name = await reverseGeocode(lat, lng); } catch { /* keep default */ }
-    if (mapRef.current) {
-      mapRef.current.setView([lat, lng], 15);
-      const ref = startMarkerRef.current;
-      if (ref) mapRef.current.removeLayer(ref);
-      const icon = L.divIcon({
-        className: 'user-location-marker',
-        html: '<div class="user-location-marker"><div class="pulse-ring"></div><div class="dot"></div></div>',
-        iconSize: [28, 28], iconAnchor: [14, 14],
-      });
-      startMarkerRef.current = L.marker([lat, lng], { icon }).addTo(mapRef.current);
-      startMarkerRef.current.bindPopup(`Your location: ${name}`);
-    }
+    if (map) map.easeTo({ center: [lng, lat], zoom: 15 });
+    const ref = startMarkerRef.current;
+    if (ref) ref.remove();
+    const marker = new maplibregl.Marker({ color: '#16A34A' })
+      .setLngLat([lng, lat])
+      .setPopup(new maplibregl.Popup({ offset: 25 }).setHTML(`<strong>Your location: ${name}</strong>`))
+      .addTo(map);
+    startMarkerRef.current = marker;
     setStartStr(name);
     setStartCoord({ lat, lng });
     setUserLocation(lat, lng);
@@ -272,8 +478,9 @@ export function MapApp() {
     setDestStr(value);
     setRouteResult(null);
     const geo = await geocodePlaceFreeText(value);
-    if (geo && mapRef.current) {
-      mapRef.current.setView([geo.lat, geo.lng], 14);
+    const map = mapRef.current;
+    if (geo && map) {
+      map.easeTo({ center: [geo.lng, geo.lat], zoom: 14 });
       placeMarker('dest', value, geo.lat, geo.lng, 'Destination');
     }
     setSearchParams(prev => {
@@ -281,15 +488,6 @@ export function MapApp() {
       next.set('dropoff', value);
       return next;
     }, { replace: true });
-  };
-
-  const drawRoute = (coords) => {
-    if (!mapRef.current) return;
-    if (routeLineRef.current) mapRef.current.removeLayer(routeLineRef.current);
-    routeLineRef.current = L.polyline(coords, { color: '#0d5c3a', weight: 4 }).addTo(mapRef.current);
-    const lats = coords.map((c) => c[0]);
-    const lngs = coords.map((c) => c[1]);
-    mapRef.current.fitBounds([[Math.min(...lats), Math.min(...lngs)], [Math.max(...lats), Math.max(...lngs)]], { padding: [40, 40] });
   };
 
   const calculateRoute = async () => {
@@ -365,6 +563,32 @@ export function MapApp() {
             <Icon name="schedule" size={18} />
             <span className="text-label-lg">{calculating ? '...' : etaLabel}</span>
           </div>
+
+          {/* Zone layer toggle */}
+          {zonesLoaded && (
+            <button
+              type="button"
+              onClick={() => setZonesVisible(!zonesVisible)}
+              className="absolute top-3 right-3 bg-surface/90 backdrop-blur-md px-2 py-1 rounded-full shadow-sm flex items-center gap-1 text-label-sm"
+              aria-label="Toggle zone layer"
+            >
+              <Icon name={zonesVisible ? 'layers' : 'layers_clear'} size={16} className="text-on-surface-variant" />
+              <span className={`text-on-surface-variant font-semibold ${zonesVisible ? 'text-primary' : ''}`}>
+                {zonesVisible ? 'Zones On' : 'Zones Off'}
+              </span>
+            </button>
+          )}
+
+          {/* Selected zone callout */}
+          {selectedZone && (
+            <div className="absolute left-3 bottom-20 bg-surface/90 backdrop-blur-md px-3 py-2 rounded-lg shadow-sm flex items-center gap-2 min-w-[140px]">
+              <div className="w-2 h-2 rounded-full" style={{ backgroundColor: selectedZone.color }} />
+              <span className="text-label-sm font-semibold truncate">{selectedZone.name}</span>
+              {!selectedZone.confirmed && (
+                <span className="text-[10px] text-warning font-bold">not confirmed</span>
+              )}
+            </div>
+          )}
         </div>
         <p className="text-body-sm text-on-surface-variant flex items-center gap-1">
           <Icon name="my_location" size={16} className="text-secondary" /> {gpsText}
@@ -417,6 +641,11 @@ export function MapApp() {
             </div>
           </div>
 
+          {zonesError && (
+            <p className="text-label-sm text-error bg-error-container/40 rounded-lg p-2 flex items-center gap-1">
+              <Icon name="error" size={14} /> {zonesError}
+            </p>
+          )}
           {suggestions.length > 0 && (
             <div className="suggestions">
               {suggestions.map((s, i) => (
@@ -479,10 +708,9 @@ export function MapApp() {
                   setRouteError('');
                   resolvedCoordsRef.current = { start: null, dest: null };
                   setSearchParams({ pickup: '', dropoff: '' }, { replace: true });
-                  if (startMarkerRef.current && mapRef.current) mapRef.current.removeLayer(startMarkerRef.current);
-                  if (endMarkerRef.current && mapRef.current) mapRef.current.removeLayer(endMarkerRef.current);
-                  startMarkerRef.current = null;
-                  endMarkerRef.current = null;
+                  clearMarkers();
+                  clearRoute();
+                  setSelectedZone(null);
                 }}
                 className="h-10 px-4 rounded-lg bg-surface-container-high text-on-surface-variant text-label-md font-bold flex items-center justify-center gap-2"
               >
@@ -538,6 +766,21 @@ export function MapApp() {
 
       </main>
       <BottomNav />
+
+      {/* Data sources & disclaimer button (always visible, opens panel) */}
+      <button
+        type="button"
+        onClick={() => setDataSourcesOpen(true)}
+        className="fixed right-4 bottom-4 w-12 h-12 rounded-full bg-surface-container-low text-on-surface shadow-lg flex items-center justify-center hover:bg-surface-container-highest transition-colors"
+        aria-label="Data sources &amp; disclaimer"
+      >
+        <Icon name="info" size={20} />
+      </button>
+
+      <DataSourcesPanel
+        open={dataSourcesOpen}
+        onClose={() => setDataSourcesOpen(false)}
+      />
     </div>
   );
 }
