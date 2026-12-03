@@ -247,13 +247,21 @@ export function MapApp() {
   // Always recreates source + layers so repeated calculations render cleanly.
   function drawRoute(coords) {
     const map = mapRef.current;
-    if (!map || !coords || coords.length < 2) return;
+    if (!map || !coords || coords.length < 2) {
+      console.warn('[MapApp] drawRoute: no map or invalid coords', { map: !!map, coords });
+      return;
+    }
 
     // Validate all coordinates are finite.
     const valid = coords.every(
       (c) => Number.isFinite(c[0]) && Number.isFinite(c[1])
     );
-    if (!valid) return;
+    if (!valid) {
+      console.warn('[MapApp] drawRoute: invalid coordinates', coords);
+      return;
+    }
+
+    console.log('[MapApp] drawRoute:', { coords, count: coords.length });
 
     const geojson = {
       type: 'FeatureCollection',
@@ -268,7 +276,7 @@ export function MapApp() {
       ],
     };
 
-    const mapReady = () => {
+    try {
       // Remove any existing route layers/source so repeated calls render cleanly.
       if (map.getLayer('route-line')) map.removeLayer('route-line');
       if (map.getLayer('route-line-casing')) map.removeLayer('route-line-casing');
@@ -283,8 +291,8 @@ export function MapApp() {
         source: 'route-line',
         paint: {
           'line-color': '#ffffff',
-          'line-width': 10,
-          'line-opacity': 0.9,
+          'line-width': 12,
+          'line-opacity': 0.95,
         },
       });
       map.addLayer({
@@ -293,7 +301,7 @@ export function MapApp() {
         source: 'route-line',
         paint: {
           'line-color': '#0d5c3a',
-          'line-width': 6,
+          'line-width': 8,
           'line-opacity': 1,
         },
       });
@@ -303,13 +311,13 @@ export function MapApp() {
       map.easeTo({
         center: [(Math.min(...lngs) + Math.max(...lngs)) / 2, (Math.min(...lats) + Math.max(...lats)) / 2],
         zoom: 13,
-        padding: { top: 60, bottom: 60, left: 40, right: 40 },
+        padding: { top: 80, bottom: 80, left: 60, right: 60 },
       });
-    };
 
-    // Don't gate on map.isLoaded() — if tile loading stalls, 'load' may never fire.
-    // MapLibre can add sources/layers immediately; they render when ready.
-    mapReady();
+      console.log('[MapApp] Route line added successfully');
+    } catch (err) {
+      console.error('[MapApp] drawRoute error:', err);
+    }
   }
 
   function clearRoute() {
