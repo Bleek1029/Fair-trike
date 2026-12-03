@@ -239,11 +239,17 @@ export function MapApp() {
   }
 
   // ── Route line (MapLibre GeoJSON source + line layer) ──
-  // Wait for the map to finish loading before adding route layers,
-  // then draw the route line with a white halo for visibility on any base map.
+  // Draw the route line as a GeoJSON source + line layer with a white halo.
+  // Always recreates source + layers so repeated calculations render cleanly.
   function drawRoute(coords) {
     const map = mapRef.current;
-    if (!map) return;
+    if (!map || !coords || coords.length < 2) return;
+
+    // Validate all coordinates are finite.
+    const valid = coords.every(
+      (c) => Number.isFinite(c[0]) && Number.isFinite(c[1])
+    );
+    if (!valid) return;
 
     const geojson = {
       type: 'FeatureCollection',
@@ -258,58 +264,50 @@ export function MapApp() {
       ],
     };
 
-    const addRouteLayer = () => {
+    const mapReady = () => {
+      // Remove any existing route layers/source so repeated calls render cleanly.
+      if (map.getLayer('route-line')) map.removeLayer('route-line');
+      if (map.getLayer('route-line-casing')) map.removeLayer('route-line-casing');
+      if (map.getSource('route-line')) map.removeSource('route-line');
+
+      map.addSource('route-line', { type: 'geojson', data: geojson });
+
       // Casing (halo) first so the colored line sits on top.
-      if (!map.getLayer('route-line-casing')) {
-        map.addLayer({
-          id: 'route-line-casing',
-          type: 'line',
-          source: 'route-line',
-          paint: {
-            'line-color': '#ffffff',
-            'line-width': 8,
-            'line-opacity': 0.9,
-          },
-        });
-      }
-      if (!map.getLayer('route-line')) {
-        map.addLayer({
-          id: 'route-line',
-          type: 'line',
-          source: 'route-line',
-          paint: {
-            'line-color': '#0d5c3a',
-            'line-width': 5,
-            'line-opacity': 1,
-          },
-        });
-      }
-      map.getSource('route-line').setData(geojson);
+      map.addLayer({
+        id: 'route-line-casing',
+        type: 'line',
+        source: 'route-line',
+        paint: {
+          'line-color': '#ffffff',
+          'line-width': 10,
+          'line-opacity': 0.9,
+        },
+      });
+      map.addLayer({
+        id: 'route-line',
+        type: 'line',
+        source: 'route-line',
+        paint: {
+          'line-color': '#0d5c3a',
+          'line-width': 6,
+          'line-opacity': 1,
+        },
+      });
+
+      const lats = coords.map((c) => c[0]);
+      const lngs = coords.map((c) => c[1]);
+      map.easeTo({
+        center: [(Math.min(...lngs) + Math.max(...lngs)) / 2, (Math.min(...lats) + Math.max(...lats)) / 2],
+        zoom: 13,
+        padding: { top: 60, bottom: 60, left: 40, right: 40 },
+      });
     };
 
     if (map.isLoaded()) {
-      if (!map.getSource('route-line')) {
-        map.addSource('route-line', { type: 'geojson', data: geojson });
-        addRouteLayer();
-      } else {
-        map.getSource('route-line').setData(geojson);
-      }
+      mapReady();
     } else {
-      map.once('load', () => {
-        if (!map.getSource('route-line')) {
-          map.addSource('route-line', { type: 'geojson', data: geojson });
-        }
-        addRouteLayer();
-      });
+      map.once('load', mapReady);
     }
-
-    const lats = coords.map((c) => c[0]);
-    const lngs = coords.map((c) => c[1]);
-    map.easeTo({
-      center: [(Math.min(...lngs) + Math.max(...lngs)) / 2, (Math.min(...lats) + Math.max(...lats)) / 2],
-      zoom: 13,
-      padding: { top: 60, bottom: 60, left: 40, right: 40 },
-    });
   }
 
   function clearRoute() {
@@ -318,7 +316,6 @@ export function MapApp() {
     if (map.getLayer('route-line')) map.removeLayer('route-line');
     if (map.getLayer('route-line-casing')) map.removeLayer('route-line-casing');
     if (map.getSource('route-line')) map.removeSource('route-line');
-    routeSourceRef.current = null;
   }
 
   // ── Pickup / dropoff markers ──
