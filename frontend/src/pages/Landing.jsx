@@ -1,8 +1,10 @@
 import React, { useEffect, useState } from 'react';
-import { Link } from 'react-router-dom';
+import { Link, useNavigate } from 'react-router-dom';
 import { BrandLoader } from '../components/BrandLoader.jsx';
 
-// ── Landing page matching the Fairtrike brand design ──
+// ── Landing page for the fare-calculator-only Fairtrike ──
+// No ride-booking, no driver sign-up, no login. Just tricycle fare estimates
+// for Olongapo City.
 export function Landing() {
   const navigate = useNavigate();
   const [showContent, setShowContent] = useState(false);
@@ -16,7 +18,7 @@ export function Landing() {
 
   const handleGetStarted = () => {
     setRedirecting(true);
-    navigate('/app', { replace: true });
+    navigate('/fare', { replace: true });
   };
 
   if (!showContent) {
@@ -30,16 +32,9 @@ export function Landing() {
       {/* Header */}
       <header className="w-full pt-8 pb-4 px-6 relative z-10">
         <div className="max-w-4xl mx-auto flex items-center justify-between">
-          <div className="inline-flex items-center gap-2 bg-emerald-50 border border-emerald-100 px-3 py-1 rounded-full text-xs font-semibold text-emerald-800">
-            <span className="w-2 h-2 rounded-full bg-emerald-500 animate-pulse"></span>
-            <span>Olongapo Official Mobility Partner</span>
-          </div>
           <Link to="/fare" className="text-xs font-medium text-emerald-800 font-bold hover:text-emerald-950 transition-colors">
             Fare Calculator
           </Link>
-          <a href="#toda-matrix" className="text-xs font-medium text-slate-500 hover:text-emerald-700 transition-colors ml-3">
-            TODA Fare Guide 2024
-          </a>
         </div>
       </header>
 
@@ -62,14 +57,17 @@ export function Landing() {
                   Fairtrike
                 </h1>
                 <p className="text-[11px] uppercase tracking-wider font-bold text-emerald-700 mt-1">
-                  Olongapo City Commuter Mobility
+                  Olongapo City Fare Calculator
                 </p>
               </div>
             </div>
 
             {/* Description */}
             <p className="text-slate-600 text-sm sm:text-base leading-relaxed max-w-md mx-auto font-normal">
-              Olongapo's trusted tricycle ride-hailing — metered fares, live tracking, no haggling.
+              Calculate your Olongapo City tricycle fare before you ride. Flat
+              ₱30.00 flag-down fare — PWD and student/senior riders get the
+              mandatory 20% discount (₱24.00). Estimates only, not official
+              quotations.
             </p>
           </section>
 
@@ -81,29 +79,17 @@ export function Landing() {
               className="w-full flex items-center justify-center gap-2 py-3.5 px-6 rounded-2xl bg-brand-900 hover:bg-brand-950 active:scale-[0.99] text-white font-semibold text-base shadow-md hover:shadow-lg transition-all duration-150 focus:outline-none focus:ring-2 focus:ring-emerald-600 focus:ring-offset-2"
               type="button"
             >
-              <span>Get Started</span>
+              <span>Calculate Fare</span>
             </button>
-            <div className="text-center pt-1">
-              <p className="text-xs sm:text-sm text-slate-500 font-medium">
-                Already have an account?{' '}
-                <a href="#signin" className="text-emerald-800 font-bold hover:underline hover:text-emerald-950 ml-1 inline-block">
-                  Sign In
-                </a>
-              </p>
-            </div>
           </section>
 
           {/* Trust footer */}
           <footer className="w-full pb-8 pt-4 px-4 text-center relative z-10">
-            <div className="inline-flex flex-col sm:flex-row items-center justify-center gap-2 text-center">
-              <div className="flex items-center gap-1.5 text-xs font-semibold tracking-wider uppercase text-emerald-800/90">
-                <span>Serving Olongapo City Commuters Since 2024</span>
-              </div>
-              <span className="hidden sm:inline text-slate-300">•</span>
-              <span className="text-[11px] text-slate-400 font-medium">
-                In coordination with City TODA Federations
-              </span>
-            </div>
+            <p className="text-[11px] text-slate-400 font-medium">
+              Not affiliated with the City of Olongapo, OCTD, or any TODA. Zone
+              boundaries and fares are pending field verification — confirm with
+              your driver before riding.
+            </p>
           </footer>
         </div>
       </main>

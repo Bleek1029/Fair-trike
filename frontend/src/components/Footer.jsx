@@ -12,7 +12,7 @@ export function Footer({ hideOnAdmin = false }) {
             <span className="text-headline-sm text-on-surface font-bold">Fairtrike</span>
           </div>
           <p className="text-body-sm text-on-surface-variant leading-relaxed">
-            Tricycle ride-hailing and fare-sharing for commuters and drivers.
+            Olongapo City tricycle fare calculator — estimates only, not official quotations.
           </p>
         </div>
 
