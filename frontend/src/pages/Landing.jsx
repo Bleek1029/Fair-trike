@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { Link } from 'react-router-dom';
 import { BrandLoader } from '../components/BrandLoader.jsx';
 
 // ── Landing page matching the Fairtrike brand design ──
@@ -34,7 +34,10 @@ export function Landing() {
             <span className="w-2 h-2 rounded-full bg-emerald-500 animate-pulse"></span>
             <span>Olongapo Official Mobility Partner</span>
           </div>
-          <a href="#toda-matrix" className="text-xs font-medium text-slate-500 hover:text-emerald-700 transition-colors">
+          <Link to="/fare" className="text-xs font-medium text-emerald-800 font-bold hover:text-emerald-950 transition-colors">
+            Fare Calculator
+          </Link>
+          <a href="#toda-matrix" className="text-xs font-medium text-slate-500 hover:text-emerald-700 transition-colors ml-3">
             TODA Fare Guide 2024
           </a>
         </div>
