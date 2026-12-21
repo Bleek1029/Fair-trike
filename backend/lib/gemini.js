@@ -84,9 +84,9 @@ function getMockAssistantResponse({ prompt, conversation }) {
   // ── Greeting / opening ──
   if (/^(hi|hello|hey|good (morning|afternoon|evening))[.!]?$/i.test(trimmed)) {
     const welcomes = [
-      'Hi! I\'m your Fairtrike assistant. Ask me about fares, booking, or driver requirements.',
-      'Hello! Need help with a ride? I know all about Olongapo trike fares and how to book.',
-      'Welcome! I can help with fares, driver registration, booking, and more. What do you need?',
+      'Hi! I\'m your Fairtrike assistant. Ask me about Olongapo tricycle fares, zones, or how to use the fare calculator.',
+      'Hello! I can help with fare estimates, zone info, and getting around Olongapo by tricycle.',
+      'Welcome! Ask me about fares (₱30 base, 20% PWD/student-senior discount), zones, or Olongapo routes.',
     ];
     return welcomes[Math.floor(Math.random() * welcomes.length)];
   }
@@ -95,41 +95,19 @@ function getMockAssistantResponse({ prompt, conversation }) {
   if (text.includes('fare') || text.includes('price') || text.includes('cost') ||
       text.includes('₱') || text.includes('student') || text.includes('pwd') ||
       text.includes('senior') || text.includes('discount') || text.includes('base fare')) {
-    return 'Fairtrike fare is a flat ₱30.00 flag-down base fare — no per-kilometre charge. PWD, students, and senior citizens get a 20% statutory discount (minimum ₱24.00). The app calculates your fare automatically based on your discount tier when you book.';
+    return 'Fairtrike fare is a flat ₱30.00 flag-down base fare — no per-kilometre charge. PWD, students, and senior citizens get a 20% statutory discount (minimum ₱24.00). The app calculates your fare automatically based on your discount tier.';
   }
 
-  // ── Driver application / documents ──
-  if (text.includes('driver') && (
-    text.includes('apply') || text.includes('application') || text.includes('become') ||
-    text.includes('sign up') || text.includes('signup') || text.includes('register')
-  )) {
-    return 'To apply as a driver partner:\n\n1. Sign up as a driver with your full name, email, password, license number, TODA association, trike number, vehicle plate, and contact number.\n2. Upload 4 documents in the driver portal: (1) Driver\'s license, (2) OR/CR (vehicle registration), (3) TODA certificate/clearance, (4) Valid government ID.\n3. An admin reviews each document. Once all documents are approved, your driver account is auto-approved and you can log in and go on duty.';
-  }
-
-  if (text.includes('document') || text.includes('documents') || text.includes('upload')) {
-    return 'Drivers must upload 4 documents for review: (1) Driver\'s license, (2) OR/CR (vehicle registration), (3) TODA certificate/clearance, (4) Valid government ID. Upload them in the driver portal — an admin will approve or reject each one.';
-  }
-
-  // ── Booking a ride ──
+  // ── Booking a ride (not available — fare calculator only) ──
   if (text.includes('book') || text.includes('ride') || text.includes('trip') ||
       text.includes('pickup') || text.includes('dropoff') || text.includes('cancel')) {
-    return 'To book a ride, open the map, set your pickup and dropoff locations, choose your fare tier (Regular, PWD, or Student/Senior), and tap Book. Your request goes to nearby drivers in real time. You can cancel only while the ride is still pending.';
-  }
-
-  // ── Password reset ──
-  if (text.includes('password') || text.includes('reset') || text.includes('forgot')) {
-    return 'To reset your password, go to the login page and tap "Forgot your password?" to request a reset code. An admin must approve the reset request before you can set a new password. You can request this from either the passenger or driver login page.';
+    return 'Fairtrike is a fare calculator only — there is no ride-booking, no driver sign-up, and no login. Use the map to set pickup and dropoff locations, choose your fare tier (Regular, PWD, or Student/Senior), and see the estimated fare. Estimates are not official quotations.';
   }
 
   // ── App features / what can you do ──
   if (text.includes('feature') || text.includes('app') || text.includes('what can') ||
       text.includes('help') || text.includes('what do you')) {
-    return 'I can help you with Fairtrike fares, booking, driver registration, documents, account approval, password reset, and app features. What would you like to know?';
-  }
-
-  // ── Roles ──
-  if (text.includes('passenger') || text.includes('driver') || text.includes('admin') || text.includes('role')) {
-    return 'Passengers book rides, view trip history, and manage their profile. Drivers apply to be driver partners, go on duty, accept ride requests, complete trips, and view earnings and documents. Admins approve accounts, review documents, and manage the platform.';
+    return 'Fairtrike is a fare calculator for Olongapo tricycles. I can help with fare estimates (flat ₱30 base, 20% PWD/student-senior discount → ₱24 minimum), zones, and how to use the calculator. There is no ride-booking, driver sign-up, or login. What would you like to know?';
   }
 
   // ── Follow-up to a previous answer ──
@@ -140,29 +118,26 @@ function getMockAssistantResponse({ prompt, conversation }) {
     const isMore = /^(tell me more|more|else|what else|anything else)[.!]?$/i.test(trimmed);
 
     if (isThankYou) {
-      return 'You\'re welcome! Is there anything else I can help you with?';
+      return 'You\'re welcome! Is there anything else I can help you with about fares or zones?';
     }
     if (isAck) {
-      return 'Got it. Anything else you\'d like to know about Fairtrike?';
+      return 'Got it. Anything else you\'d like to know about Fairtrike fares or zones?';
     }
     if (isMore) {
       if (prev.includes('fare')) {
-        return 'The fare is a flat ₱30 base with no per-km charge. PWD, students, and seniors get 20% off (min ₱24). Would you like to know how to book a ride or check your discount tier?';
+        return 'The fare is a flat ₱30 base with no per-km charge. PWD, students, and seniors get 20% off (min ₱24). Estimates are not official quotations. Would you like to know about the zones?';
       }
-      if (prev.includes('driver') && prev.includes('document')) {
-        return 'Once you upload your 4 documents, an admin reviews each one. When all are approved, your driver account is auto-approved and you can log in and go on duty. Want to know what details you need to apply?';
-      }
-      return 'I can also help with booking a ride, password reset, driver documents, or app features. What would you like to explore?';
+      return 'I can also help with fare estimates, zone info, or how to use the fare calculator. What would you like to explore?';
     }
   }
 
   // ── Short acknowledgments / chit-chat ──
   if (/^(yes|yeah|yep|sure|no|nope|nah)[.!]?$/i.test(trimmed)) {
-    return 'Alright! Is there anything else I can help you with regarding fares, booking, or driver registration?';
+    return 'Alright! Is there anything else I can help you with regarding fares or zones?';
   }
 
   // ── Fallback: friendly, steers back to Fairtrike ──
-  return 'I\'m here to help with Fairtrike fares, booking, driver registration, documents, account approval, password reset, and app features. Could you rephrase your question about one of those topics?';
+  return 'I\'m here to help with Fairtrike fares, zones, and how to use the fare calculator. Could you rephrase your question about one of those topics?';
 }
 
 function getMockResponse({ system, prompt, schema, conversation }) {
