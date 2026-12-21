@@ -3,6 +3,7 @@ import { computeFare } from '../data/fare-config.js';
 import { formatPeso, fmtDist } from '../lib/format.js';
 import { haversine } from '../lib/utils.js';
 import { Icon } from '../components/Icon.jsx';
+import { AiAssistant } from '../components/AiAssistant.jsx';
 
 // ── Fare Calculator (website version) ──────────────────────────────────────
 //
@@ -59,6 +60,7 @@ export function FareCalculator() {
   const [rideType, setRideType] = useState('regular');
   const [calculating, setCalculating] = useState(false);
   const [error, setError] = useState('');
+  const [showAssistant, setShowAssistant] = useState(false);
 
   const distance = useMemo(() => distanceMeters(originCoord, destCoord), [
     originCoord,
@@ -373,6 +375,21 @@ export function FareCalculator() {
           </p>
         </div>
       </main>
+
+      {/* Fairtrike Assistant chatbox — tap to open/close */}
+      <button
+        type="button"
+        onClick={() => setShowAssistant(true)}
+        className="fixed right-4 bottom-20 w-12 h-12 rounded-full bg-primary text-on-primary shadow-xl z-50 flex items-center justify-center hover:bg-brand-800 transition-all"
+        aria-label="Open Fairtrike Assistant"
+      >
+        <Icon name="smart_toy" size={28} />
+      </button>
+
+      <AiAssistant
+        isOpen={showAssistant}
+        onClose={() => setShowAssistant(false)}
+      />
     </div>
   );
 }
