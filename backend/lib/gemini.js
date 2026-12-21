@@ -98,6 +98,13 @@ function getMockAssistantResponse({ prompt, conversation }) {
     return 'Fairtrike fare is a flat ₱30.00 flag-down base fare — no per-kilometre charge. PWD, students, and senior citizens get a 20% statutory discount (minimum ₱24.00). The app calculates your fare automatically based on your discount tier.';
   }
 
+  // ── Zone questions ──
+  if (text.includes('zone') || text.includes('barangay') ||
+      /\bzone\s*[123]\b/i.test(text) ||
+      /kalaklan|pag-asa|banicain|tapinac|bajac|gordon|santa rita|mabayuan|cabalan|asinan|barretto|cabalan|kababae|kalalake/i.test(text)) {
+    return getZoneInfo({ prompt: text });
+  }
+
   // ── Booking a ride (not available — fare calculator only) ──
   if (text.includes('book') || text.includes('ride') || text.includes('trip') ||
       text.includes('pickup') || text.includes('dropoff') || text.includes('cancel')) {
@@ -138,6 +145,44 @@ function getMockAssistantResponse({ prompt, conversation }) {
 
   // ── Fallback: friendly, steers back to Fairtrike ──
   return 'I\'m here to help with Fairtrike fares, zones, and how to use the fare calculator. Could you rephrase your question about one of those topics?';
+}
+
+// ── Zone info (mirrors frontend/src/data/zones.config.js) ──
+// All zones unverified — pending confirmation with TODA/OCTD.
+const ZONES = [
+  { id: 'zone-1', name: 'Zone 1', color: 'Orange', barangays: ['Banicain', 'West Tapinac', 'New Ilalim'] },
+  { id: 'zone-2', name: 'Zone 2', color: 'Green', barangays: ['East Tapinac', 'Kalaklan', 'Pag-asa', 'East Bajac-Bajac'] },
+  { id: 'zone-3', name: 'Zone 3', color: 'Blue', barangays: ['Gordon Heights', 'Santa Rita', 'Mabayuan', 'Old Cabalan', 'West Bajac-Bajac'] },
+];
+const UNASSIGNED = ['Asinan', 'Barretto', 'New Cabalan', 'New Kababae', 'New Kalalake'];
+
+function zoneBarangays(zoneId) {
+  const z = ZONES.find((z) => z.id === zoneId || z.name.toLowerCase().includes(zoneId.toLowerCase()) || zoneId.toLowerCase().includes(z.id));
+  return z || null;
+}
+
+function getZoneInfo({ prompt }) {
+  const text = prompt.toLowerCase();
+  const specific = text.match(/\bzone\s*([123])\b/i);
+  if (specific) {
+    const z = zoneBarangays(`zone-${specific[1]}`);
+    return `Zone ${specific[1]} (${z.color}): ${z.barangays.join(', ')}. Zone boundaries are unverified — pending confirmation with TODA/OCTD — so treat this as a guide, not an official map.`;
+  }
+
+  const named = ZONES.find((z) =>
+    z.barangays.some((b) => text.includes(b.toLowerCase())) ||
+    text.includes(z.color.toLowerCase())
+  );
+  if (named) {
+    return `${named.name} (${named.color}): ${named.barangays.join(', ')}. Zone boundaries are unverified — pending confirmation with TODA/OCTD.`;
+  }
+
+  const unassignedHit = UNASSIGNED.find((b) => text.includes(b.toLowerCase()));
+  if (unassignedHit) {
+    return `${unassignedHit} is not yet assigned to a confirmed zone (shown in gray on the map). Zone boundaries are unverified — pending confirmation with TODA/OCTD.`;
+  }
+
+  return `Olongapo tricycle zones (all unverified, pending TODA/OCTD confirmation): Zone 1 (Orange): Banicain, West Tapinac, New Ilalim. Zone 2 (Green): East Tapinac, Kalaklan, Pag-asa, East Bajac-Bajac. Zone 3 (Blue): Gordon Heights, Santa Rita, Mabayuan, Old Cabalan, West Bajac-Bajac. Unassigned (gray): Asinan, Barretto, New Cabalan, New Kababae, New Kalalake.`;
 }
 
 function getMockResponse({ system, prompt, schema, conversation }) {
