@@ -9,14 +9,6 @@ import { Icon } from '../components/Icon.jsx';
 import { useToast } from '../components/Toast.jsx';
 import { AiAssistant } from '../components/AiAssistant.jsx';
 
-// ── Fare policy (PHP) ──
-export const FARE = {
-  base: 30.0,
-  pwdDiscount: 0.2,
-  studentDiscount: 0.2,
-  minFloors: { regular: 30.0, pwd: 24.0, discounted: 24.0 },
-};
-
 // ── Map configuration ──
 export const MAP_DEFAULT_CENTER = [14.830, 120.285];
 export const MAP_DEFAULT_ZOOM = 13;
@@ -289,14 +281,16 @@ export function FareCalculator() {
     setRouteError('');
   };
 
-  // ── Fare computation ──
+  // ── Fare computation (reuses the shared computeFare engine so the website
+  // stays in sync with the backend and mobile app) ──
   const fares = useMemo(() => {
     if (!routeResult) return null;
     const round = (n) => Math.round(n * 100) / 100;
-    const regular = Math.max(FARE.minFloors.regular, FARE.base);
-    const pwd = Math.max(FARE.minFloors.pwd, (1 - FARE.pwdDiscount) * FARE.base);
-    const discounted = Math.max(FARE.minFloors.discounted, (1 - FARE.studentDiscount) * FARE.base);
-    return { regular: round(regular), pwd: round(pwd), discounted: round(discounted) };
+    return {
+      regular: round(computeFare(routeResult.distance, 'regular')),
+      pwd: round(computeFare(routeResult.distance, 'pwd')),
+      discounted: round(computeFare(routeResult.distance, 'discounted')),
+    };
   }, [routeResult]);
 
   const computedFare = fares ? fares[rideId] : null;
