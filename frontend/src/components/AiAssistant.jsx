@@ -3,9 +3,9 @@ import { apiAiAssistant } from '../api.js';
 import { Icon } from './Icon.jsx';
 
 const WELCOME_MESSAGES = [
+  "I can help you with Fairtrike fares, booking, driver registration, documents, account approval, password reset, and app features. What would you like to know?",
   'Hi! I\'m your Fairtrike assistant. Ask me about Olongapo tricycle fares, zones, or how to use the fare calculator.',
   'Hello! I can help with fare estimates, zone info, and getting around Olongapo by tricycle.',
-  'Welcome! Ask me about fares (₱30 base, 20% PWD/student-senior discount), zones, or Olongapo routes.',
 ];
 
 function AiAssistant({ isOpen, onClose }) {
@@ -144,7 +144,7 @@ function AiAssistant({ isOpen, onClose }) {
               value={input}
               onChange={(e) => setInput(e.target.value)}
               onKeyDown={handleKeyDown}
-              placeholder="Ask about fares, zones, fare calculator…"
+              placeholder="Ask about fares, booking, driver docs"
               className="flex-1 h-11 px-4 rounded-full bg-surface-container-high text-on-surface text-body-md focus:outline-none focus:ring-2 focus:ring-primary disabled:opacity-50"
               disabled={loading}
               autoComplete="off"
