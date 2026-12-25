@@ -359,6 +359,22 @@ export function MapApp() {
     return which === 'start' ? 'Pickup' : 'Drop-off';
   }
 
+  // Place a visual marker on the map for a calculated route (no text-state updates).
+  function placeCalcMarker(which, lat, lng) {
+    const map = mapRef.current;
+    if (!map) return;
+    const ref = which === 'start' ? startMarkerRef : endMarkerRef;
+    if (ref.current) ref.current.remove();
+    const isPickup = which === 'start';
+    const color = isPickup ? '#16A34A' : '#DC2626';
+    const label = isPickup ? 'Pickup' : 'Drop-off';
+    const marker = new maplibregl.Marker({ color, draggable: false })
+      .setLngLat([lng, lat])
+      .setPopup(new maplibregl.Popup({ offset: 25 }).setHTML(`<strong>${label}</strong>`))
+      .addTo(map);
+    ref.current = marker;
+  }
+
   function clearMarkers() {
     if (startMarkerRef.current) { startMarkerRef.current.remove(); startMarkerRef.current = null; }
     if (endMarkerRef.current) { endMarkerRef.current.remove(); endMarkerRef.current = null; }
@@ -568,6 +584,8 @@ export function MapApp() {
     setRouteError('');
     setCalculating(true);
     try {
+      // Clear any previous route line before drawing a new one.
+      clearRoute();
       let distance = null;
       let duration = null;
       let line = null;
@@ -586,6 +604,9 @@ export function MapApp() {
         line = [[a.lat, a.lng], [b.lat, b.lng]];
       }
       setRouteResult({ distance, duration });
+      // Place pickup/dropoff markers and draw the route line on the map.
+      placeCalcMarker('start', a.lat, a.lng);
+      placeCalcMarker('dest', b.lat, b.lng);
       drawRoute(line);
     } finally {
       setCalculating(false);
