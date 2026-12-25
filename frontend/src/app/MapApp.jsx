@@ -68,6 +68,7 @@ export function MapApp() {
   const resolvedCoordsRef = useRef({ start: null, dest: null });
   const lastRouteKeyRef = useRef(null);
   const zoneLayerRef = useRef(null); // { source, fillLayer, lineLayer }
+  const mapReadyRef = useRef(null); // promise that resolves when MapLibre fires 'load'
 
   const [zonesLoaded, setZonesLoaded] = useState(false);
   const [zonesError, setZonesError] = useState('');
@@ -108,6 +109,13 @@ export function MapApp() {
     });
 
     mapRef.current = map;
+
+    // Resolve once the map is fully loaded so route layers render reliably.
+    const mapReady = new Promise((resolve) => {
+      if (map.loaded()) resolve(map);
+      else map.once('load', () => resolve(map));
+    });
+    mapReadyRef.current = mapReady;
 
     map.addControl(new maplibregl.NavigationControl(), 'top-right');
 
@@ -245,16 +253,23 @@ export function MapApp() {
   // ── Route line (MapLibre GeoJSON source + line layer) ──
   // Draw the route line as a GeoJSON source + line layer with a white halo.
   // Always recreates source + layers so repeated calculations render cleanly.
-  function drawRoute(coords) {
+  async function drawRoute(coords) {
     const map = mapRef.current;
     if (!map || !coords || coords.length < 2) {
-      console.warn('[MapApp] drawRoute: no map or invalid coords', { map: !!map, coords });
+      console.warn('[MapApp] drawRoute: no map or invalid coords', { map: !!map, coords: coords?.length });
       return;
+    }
+
+    // Wait for MapLibre to finish loading so layers render reliably.
+    try {
+      await mapReadyRef.current;
+    } catch {
+      /* map not ready — proceed anyway */
     }
 
     // Validate all coordinates are finite.
     const valid = coords.every(
-      (c) => Number.isFinite(c[0]) && Number.isFinite(c[1])
+      (c) => c != null && Number.isFinite(c[0]) && Number.isFinite(c[1])
     );
     if (!valid) {
       console.warn('[MapApp] drawRoute: invalid coordinates', coords);
@@ -594,20 +609,25 @@ export function MapApp() {
         distance = routed.distanceM;
         duration = routed.durationS;
         line = routed.line;
+        console.log('[MapApp] Backend route returned:', { distanceM: distance, durationS: duration, linePts: line?.length });
       } catch (err) {
         console.warn('[MapApp] Backend route proxy failed, falling back to estimate:', err.message);
       }
-      if (distance == null) {
+      if (!line || line.length < 2) {
         const directM = haversine(a, b);
         distance = Math.max(600, Math.round(directM * 1.3));
         duration = ((distance / 1000) / 18) * 3600;
         line = [[a.lat, a.lng], [b.lat, b.lng]];
+        console.log('[MapApp] Using fallback direct line:', { distanceM: distance, linePts: line.length });
       }
       setRouteResult({ distance, duration });
       // Place pickup/dropoff markers and draw the route line on the map.
       placeCalcMarker('start', a.lat, a.lng);
       placeCalcMarker('dest', b.lat, b.lng);
-      drawRoute(line);
+      await drawRoute(line);
+    } catch (err) {
+      console.error('[MapApp] calculateRoute error:', err);
+      setRouteError('Unable to draw route. Please try again.');
     } finally {
       setCalculating(false);
     }
