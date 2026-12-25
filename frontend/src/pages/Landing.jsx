@@ -18,7 +18,7 @@ export function Landing() {
 
   const handleGetStarted = () => {
     setRedirecting(true);
-    navigate('/fare', { replace: true });
+    navigate('/app', { replace: true });
   };
 
   if (!showContent) {
@@ -32,7 +32,7 @@ export function Landing() {
       {/* Header */}
       <header className="w-full pt-8 pb-4 px-6 relative z-10">
         <div className="max-w-4xl mx-auto flex items-center justify-between">
-          <Link to="/fare" className="text-xs font-medium text-emerald-800 font-bold hover:text-emerald-950 transition-colors">
+          <Link to="/app" className="text-xs font-medium text-emerald-800 font-bold hover:text-emerald-950 transition-colors">
             Fare Calculator
           </Link>
         </div>
