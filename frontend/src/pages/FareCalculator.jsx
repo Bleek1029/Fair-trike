@@ -114,7 +114,7 @@ export function FareCalculator() {
           { id: 'osm', type: 'raster', source: 'osm' },
         ],
       },
-      center: MAP_DEFAULT_CENTER,
+      center: [MAP_DEFAULT_CENTER[1], MAP_DEFAULT_CENTER[0]],
       zoom: MAP_DEFAULT_ZOOM,
     });
 
