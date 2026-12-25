@@ -31,7 +31,7 @@ services:
         generateValue: true
       - key: CORS_ORIGINS
         sync: false
-        # Set to your frontend URL after deploy: https://fairtrike.onrender.com
+        value: https://fairtrike.app
       - key: ORS_API_KEY
         value: "731b617556a64c9d8ad12b66c648797d"
       - key: GEMINI_API_KEY
@@ -56,4 +56,4 @@ services:
       - key: SMTP_FROM
         value: "Fairtrike <noreply@fairtrike.app>"
       - key: FRONTEND_URL
-        value: https://fairtrike.onrender.com
+        value: https://fairtrike.app
